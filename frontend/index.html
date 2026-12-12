@@ -15,6 +15,7 @@
     --orange:#FF8C00; --coral:#FF7256; --red:#FF6347; --brown:#A0522D; --teal:#20B2AA;
     --mint:#98FF98; --lime:#9ACD32; --green:#32CD32; --dino:#228B22;
     /* Roles */
+    --page:var(--lavender);
     --paper:#FFF9F2;
     --butter:var(--yellow);
     --butter-soft:#FFF1A6;
@@ -34,7 +35,7 @@
   *{box-sizing:border-box}
   [hidden]{display:none!important}
   html{scroll-behavior:smooth}
-  body{margin:0;background:var(--paper);color:var(--ink);font:400 16px/1.55 var(--body);-webkit-font-smoothing:antialiased}
+  body{margin:0;background:var(--page);color:var(--ink);font:400 16px/1.55 var(--body);-webkit-font-smoothing:antialiased}
   a{color:inherit}
   h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance;letter-spacing:0}
   p{margin:0;text-wrap:pretty}
@@ -46,7 +47,7 @@
   .tag{font:600 11.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--blue)}
 
   /* Header */
-  header{border-bottom:1px solid var(--rule);background:var(--paper);position:sticky;top:0;z-index:20}
+  header{border-bottom:1px solid var(--rule);background:var(--page);position:sticky;top:0;z-index:20}
   .nav{display:flex;align-items:center;justify-content:space-between;gap:24px;height:68px}
   .brand{display:flex;align-items:center;gap:10px;text-decoration:none;font:800 20px/1 var(--display);letter-spacing:-.02em}
   .mark{width:28px;height:28px;border-radius:50%;border:2.5px solid var(--blue);position:relative;overflow:hidden;flex:none}
