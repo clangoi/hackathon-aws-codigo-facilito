@@ -460,6 +460,7 @@
       $('canvasWrap').classList.add('on'); $('hint').hidden = false;
       $('facesStep').classList.remove('locked'); $('downloadStep').classList.remove('locked');
       draw();
+      detectFaces();
     };
     img.src = state.objectUrl;
   }
@@ -554,22 +555,40 @@
   $('clear').onclick = () => { state.masks = []; state.selected = -1; draw(); };
   document.addEventListener('keydown', e => { if ((e.key === 'Delete' || e.key === 'Backspace') && state.selected >= 0 && document.activeElement.tagName !== 'INPUT') { $('remove').click(); } });
 
-  /* ---------- Detection: browser API if available, otherwise backend later ---------- */
-  $('detect').onclick = async () => {
+  /* ---------- Detection: done by the backend ----------
+     Sends a clean copy of the image (no masks, no EXIF/GPS: it is re-encoded from the canvas)
+     to POST {API_URL}/detect-faces and expects { faces: [{ x, y, width, height }] } in the
+     pixel coordinates of the image that was sent. The backend must not store the file. */
+  const API_URL = (window.RESGUARDO_API_URL || 'http://localhost:8000').replace(/\/$/, '');
+  let detectSeq = 0;
+  async function detectFaces() {
     if (!state.img) return;
-    if ('FaceDetector' in window) {
-      try {
-        // Run detection on a clean render, without masks drawn
-        ctx.drawImage(state.img, 0, 0, canvas.width, canvas.height);
-        const faces = await new FaceDetector({ fastMode: false, maxDetectedFaces: 30 }).detect(canvas);
-        faces.forEach(f => { const b = f.boundingBox; state.masks.push({ x: b.x + b.width / 2, y: b.y + b.height / 2, r: Math.max(b.width / 2, b.height / 2.4) * 1.15 }); });
-        $('facesNote').className = 'note'; $('facesNote').textContent = faces.length ? `Encontramos ${faces.length} rostro(s). Revisa que no falte ninguno.` : 'No encontramos rostros. Puedes marcarlos a mano.';
-        draw(); return;
-      } catch (_) { /* fall through */ }
+    const seq = ++detectSeq, btn = $('detect'), note = $('facesNote');
+    btn.disabled = true; btn.textContent = 'Detectando…';
+    note.className = 'note'; note.textContent = 'Buscando rostros en la foto…';
+    try {
+      const clean = document.createElement('canvas'); clean.width = canvas.width; clean.height = canvas.height;
+      clean.getContext('2d').drawImage(state.img, 0, 0, clean.width, clean.height);
+      const blob = await new Promise(res => clean.toBlob(res, 'image/jpeg', 0.92));
+      const form = new FormData(); form.append('file', blob, 'imagen.jpg');
+      const resp = await fetch(API_URL + '/detect-faces', { method: 'POST', body: form });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const { faces = [] } = await resp.json();
+      if (seq !== detectSeq || !state.img) return; // the image changed meanwhile
+      faces.forEach(b => state.masks.push({ x: b.x + b.width / 2, y: b.y + b.height / 2, r: Math.max(b.width / 2, b.height / 2.4) * 1.15 }));
+      note.textContent = faces.length
+        ? `Encontramos ${faces.length} rostro${faces.length === 1 ? '' : 's'}. Revisa que no falte ninguno: puedes agregar más con un clic.`
+        : 'No encontramos rostros. Puedes marcarlos a mano con un clic.';
+      draw();
+    } catch (_) {
+      if (seq !== detectSeq) return;
+      note.className = 'note warn';
+      note.textContent = 'No pudimos conectar con el servidor de detección. Puedes cubrir los rostros a mano haciendo clic sobre cada uno.';
+    } finally {
+      if (seq === detectSeq) { btn.disabled = false; btn.textContent = 'Detectar rostros'; }
     }
-    $('facesNote').className = 'note warn';
-    $('facesNote').textContent = 'La detección automática se conectará con el servidor. Mientras tanto, haz clic sobre cada rostro para cubrirlo.';
-  };
+  }
+  $('detect').onclick = detectFaces;
 
   /* ---------- Download + reset ---------- */
   $('download').onclick = () => {
@@ -584,13 +603,14 @@
   };
 
   function reset(full = true) {
+    detectSeq++;
     if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
     Object.assign(state, { img: null, masks: [], selected: -1, kind: null, objectUrl: null });
     ctx.clearRect(0, 0, canvas.width, canvas.height); canvas.width = canvas.height = 0;
     const v = $('video'); v.pause(); v.removeAttribute('src'); v.load(); v.classList.remove('on');
     $('canvasWrap').classList.remove('on'); $('hint').hidden = true; drop.style.display = '';
     $('facesStep').classList.add('locked'); $('downloadStep').classList.add('locked');
-    $('detect').disabled = false; $('clear').disabled = false;
+    $('detect').disabled = false; $('detect').textContent = 'Detectar rostros'; $('clear').disabled = false;
     $('download').disabled = false; $('download').textContent = 'Descargar imagen protegida';
     $('facesNote').className = 'note'; $('facesNote').textContent = 'Haz clic sobre cada rostro. Arrastra una máscara para moverla.';
     $('count').textContent = '0'; $('selTools').classList.remove('on');
