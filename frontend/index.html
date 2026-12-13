@@ -275,6 +275,15 @@
   .row .btn{flex:1;min-width:0;padding:0 14px;font-size:14px}
   .note{font-size:13px;color:var(--muted);line-height:1.5}
   .note.warn{color:var(--blue);background:var(--butter-soft);padding:10px 12px;border-radius:8px}
+  .sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+  .skip{position:absolute;left:12px;top:-60px;z-index:100;background:var(--blue);color:var(--white);padding:10px 16px;border-radius:10px;font-weight:700;text-decoration:none}
+  .skip:focus{top:12px}
+  :focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+  .privacy :focus-visible,.btn:focus-visible{outline:3px solid var(--blue);outline-offset:3px;box-shadow:0 0 0 6px var(--yellow)}
+  #canvas:focus-visible{outline:4px solid var(--blue);outline-offset:4px}
+  #herramienta:focus{outline:none}
+  .lang-btn{border:2px solid var(--blue);background:var(--white);color:var(--blue);border-radius:999px;min-height:40px;padding:0 14px;font:700 14px/1 var(--body);cursor:pointer}
+  .lang-btn:hover{background:var(--butter-soft)}
   .mask-pop{position:absolute;z-index:5;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--white);border:2px solid var(--blue);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,128,.25);font-size:13px;font-weight:700;white-space:nowrap}
   .mask-pop[hidden]{display:none}
   .mask-pop input{width:min(140px,30vw);accent-color:var(--blue)}
@@ -350,6 +359,10 @@
 </style>
 </head>
 <body>
+<a class="skip" href="#herramienta">Saltar a la herramienta</a>
+<!-- Spoken updates for screen readers: status (polite) and problems (assertive) -->
+<div class="sr-only" id="srLive" role="status" aria-live="polite" aria-atomic="true"></div>
+<div class="sr-only" id="srAlert" role="alert" aria-atomic="true"></div>
 
 <header>
   <div class="wrap nav">
@@ -357,6 +370,7 @@
     <nav class="links" aria-label="Principal">
       <a href="#como-funciona">Cómo funciona</a>
       <a href="privacidad.html">Privacidad</a>
+      <button type="button" class="lang-btn" data-lang-toggle lang="en" aria-label="Read this page in English">English</button>
       <a class="btn" href="#herramienta">Proteger una foto</a>
     </nav>
   </div>
@@ -384,7 +398,7 @@
     </div>
   </div>
 
-  <section class="block" id="herramienta">
+  <section class="block" id="herramienta" tabindex="-1">
     <div class="wrap">
       <div class="head">
         <div>
@@ -401,18 +415,19 @@
               <h3>Sube fotos o videos</h3>
               <p>Los archivos se procesan y se descartan. Buscar los rostros de un video tarda aprox. 1,5 segundos por cada segundo de video.</p>
               <div class="drop-actions">
-                <label class="btn" for="file">Elegir archivos</label>
-                <label class="btn ghost" for="camPhoto">Tomar foto</label>
-                <label class="btn ghost" for="camVideo">Grabar video</label>
+                <label class="btn" for="file" role="button" tabindex="0">Elegir archivos</label>
+                <label class="btn ghost" for="camPhoto" role="button" tabindex="0">Tomar foto</label>
+                <label class="btn ghost" for="camVideo" role="button" tabindex="0">Grabar video</label>
               </div>
               <span class="formats">JPG · PNG · WEBP · MP4 · MOV · videos de hasta 1 minuto · hasta 50 archivos</span>
             </div>
             <div class="canvas-wrap" id="canvasWrap">
-              <canvas id="canvas" aria-label="Vista previa. Haz clic sobre un rostro para cubrirlo."></canvas>
+              <canvas id="canvas" tabindex="0" role="application" aria-roledescription="imagen editable" aria-label="Sube un archivo para empezar" aria-describedby="canvasHelp"></canvas>
+              <p class="sr-only" id="canvasHelp">Con el teclado: Enter agrega una máscara en el centro de la imagen; las flechas mueven la máscara seleccionada (con Mayúsculas, más rápido); + y − cambian su tamaño; Supr la quita; Esc quita la selección. Para elegir qué caras cubrir, usa la lista de caras.</p>
               <!-- Size of the selected mask, shown right under it -->
               <div class="mask-pop" id="maskPop" hidden>
                 <label for="size">Tamaño</label>
-                <input type="range" id="size" min="20" max="400" value="100">
+                <input type="range" id="size" min="20" max="400" value="100" aria-label="Tamaño de la máscara">
                 <output id="sizeOut"></output>
                 <button type="button" class="pop-x" id="remove" aria-label="Quitar esta máscara" title="Quitar esta máscara">Quitar</button>
               </div>
@@ -583,6 +598,15 @@
           </ul>
         </details>
         <details>
+          <summary>Teclado y lector de pantalla</summary>
+          <ul>
+            <li>Puedes usar toda la herramienta con el teclado y con lectores de pantalla como NVDA, JAWS, VoiceOver o TalkBack. Te avisamos en voz alta cuando terminamos de buscar caras, cuando cambias una cara y cuando los archivos están listos.</li>
+            <li>En la lista de caras, cada cara dice dónde está en la imagen (por ejemplo, «arriba a la izquierda») y, en los videos, en qué momento aparece. Actívala con Enter o Espacio para cubrirla o dejarla visible.</li>
+            <li>Sobre la imagen: Enter agrega una máscara en el centro; las flechas la mueven (con Mayúsculas, más rápido); + y − cambian su tamaño; Supr la quita y Esc quita la selección. En un video sin máscara seleccionada, las flechas ← y → avanzan o retroceden un momento.</li>
+            <li>Puedes cambiar el idioma entre español e inglés con el botón de arriba de la página.</li>
+          </ul>
+        </details>
+        <details>
           <summary>Privacidad</summary>
           <ul>
             <li>Tus fotos y videos no se guardan en ningún servidor: se revisan en memoria y se descartan.</li>
@@ -656,6 +680,7 @@
     <button class="btn" type="button" id="rvDownload">Procesar archivos</button>
   </div>
 </dialog>
+<script src="i18n.js"></script>
 <script src="video-tracks.js"></script>
 <script src="app.js"></script>
 </body>

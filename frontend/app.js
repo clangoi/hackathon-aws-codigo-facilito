@@ -32,7 +32,7 @@
   // estimate; once some frames are back, the time left comes from the real pace.
   const SECONDS_PER_VIDEO_SECOND = 1.5;
   const secs = s => { s = Math.max(1, Math.round(s)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ' ' + (s % 60) + ' s' : ''}`; };
-  const PACE_TEXT = 'Nuestro procesamiento tarda aprox. 1,5 segundos por cada segundo de video';
+  const PACE_TEXT = () => T('Nuestro procesamiento tarda aprox. 1,5 segundos por cada segundo de video');
   // Seconds left in a video's analysis, or null when it is not running
   function timeLeft(it) {
     if (it.status !== 'detecting' || !it.total) return null;
@@ -40,6 +40,17 @@
     return done >= 3 ? elapsed / done * (it.total - done) : Math.max(1, it.total * MIN_STEP * SECONDS_PER_VIDEO_SECOND - elapsed);
   }
   const Tracks = window.ResguardoTracks;
+  // Texts in the page's language (i18n.js). P: one form for 1, another for the rest ({n} is the number)
+  const T = (s, v) => window.I18N.t(s, v);
+  const P = (n, one, many, v) => T(n === 1 ? one : many, Object.assign({ n }, v));
+  const decimal = x => (window.I18N.lang() === 'es' ? String(x).replace('.', ',') : String(x));
+  // Spoken updates for screen readers. The same text twice in a row is still read: the region
+  // is emptied first.
+  function announce(msg, urgent) {
+    const el = $(urgent ? 'srAlert' : 'srLive'); if (!msg) return;
+    el.textContent = '';
+    setTimeout(() => { el.textContent = msg; }, 60);
+  }
   // sel: the selected mask (photo) or track (video), or null
   // def: the mask style shown while there are no files, and the one new files start with (the
   // last one chosen). Each file keeps its own copy in item.style.
@@ -66,7 +77,7 @@
     $('blurField').hidden = st.mode === 'sticker';
     $('bpFace').hidden = st.mode !== 'blur'; $('bpPixel').hidden = st.mode !== 'pixel';
     $('stickerField').hidden = st.mode !== 'sticker';
-    $('intensity').value = st.intensity; $('intensityOut').textContent = st.intensity + '%';
+    $('intensity').value = st.intensity; $('intensityOut').textContent = st.intensity + '%'; $('intensity').setAttribute('aria-valuetext', st.intensity + '%');
     $('styleNote').hidden = !!it;
     updateBlurPreview(); renderStickerButtons();
   }
@@ -84,21 +95,21 @@
     for (const e of list) {
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = e.char; b.title = ':' + e.code + ':';
-      b.setAttribute('aria-label', ':' + e.code + ':');
+      b.setAttribute('aria-label', window.I18N.lang() === 'es' && e.es ? e.es : e.code.replace(/_/g, ' '));
       b.setAttribute('aria-pressed', String(S().sticker !== 'custom' && S().sticker.char === e.char));
       b.onclick = () => selectSticker(e);
       stickersEl.appendChild(b);
     }
-    if (!list.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'No encontramos ese emoji. Prueba otra palabra o pega el emoji directamente.'; stickersEl.appendChild(d); }
+    if (!list.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = T('No encontramos ese emoji. Prueba otra palabra o pega el emoji directamente.'); stickersEl.appendChild(d); }
     const up = document.createElement('button');
     const st = S();
     up.type = 'button'; up.setAttribute('aria-pressed', String(st.sticker === 'custom'));
-    up.setAttribute('aria-label', 'Subir mi propia imagen'); up.title = 'Subir mi propia imagen';
+    up.setAttribute('aria-label', T('Subir mi propia imagen')); up.title = T('Subir mi propia imagen');
     up.style.cssText = 'border:2px dashed var(--rule);font:700 22px/1 var(--display);color:var(--blue)';
     up.innerHTML = st.customSticker ? `<img alt="" src="${st.customSticker.src}" style="border-radius:50%;object-fit:cover">` : '+';
     up.onclick = () => $('stickerFile').click();
     stickersEl.appendChild(up);
-    $('stickerName').textContent = st.sticker === 'custom' ? 'tu imagen' : ':' + st.sticker.code + ':';
+    $('stickerName').textContent = st.sticker === 'custom' ? T('tu imagen') : ':' + st.sticker.code + ':';
   }
   searchEl.addEventListener('input', renderStickerButtons);
   searchEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const first = stickersEl.querySelector('button'); if (first) first.click(); } });
@@ -185,7 +196,19 @@
     const it = cur(); if (!it) return;
     state.group.forEach(h => { h.keep = keep; h.manual = true; });
     it.reviewed = false; draw();
+    announce(T(keep ? '{n} caras visibles.' : '{n} caras cubiertas.', { n: state.group.length }));
   }
+  // Where a face is, in words: which ninth of the image (for screen readers, who can't see it)
+  const PLACES = [['arriba a la izquierda', 'arriba al centro', 'arriba a la derecha'], ['al medio a la izquierda', 'en el centro', 'al medio a la derecha'], ['abajo a la izquierda', 'abajo al centro', 'abajo a la derecha']];
+  function placeOf(it, h) {
+    let x, y;
+    if (it.kind !== 'video') { x = h.x; y = h.y; }
+    else { const k = h.static ? h.keys[0] : h.keys.reduce((a, b) => (b.r > a.r ? b : a)); x = k.x + h.dx; y = k.y + h.dy; }
+    const col = Math.min(2, Math.max(0, Math.floor(x / it.w * 3))), row = Math.min(2, Math.max(0, Math.floor(y / it.h * 3)));
+    return T(PLACES[row][col]);
+  }
+  const faceNo = (it, h) => handlesOf(it).indexOf(h) + 1;
+  const faceSay = (it, h) => T(h.keep ? 'Cara {i}, {pos}: visible.' : 'Cara {i}, {pos}: cubierta.', { i: faceNo(it, h), pos: placeOf(it, h) });
   $('groupCover').onclick = () => setGroupKeep(false);
   $('groupShow').onclick = () => setGroupKeep(true);
   $('groupClear').onclick = () => { state.group = []; draw(); };
@@ -196,43 +219,55 @@
     $('faceAllRow').hidden = hs.length < 2;
     $('faceAll').checked = hs.length > 0 && covered === hs.length;
     $('faceAll').indeterminate = covered > 0 && covered < hs.length;
-    $('faceCount').textContent = hs.length ? `${covered} de ${hs.length} cubiertas` : '';
+    $('faceCount').textContent = hs.length ? T('{c} de {n} cubiertas', { c: covered, n: hs.length }) : '';
     const g = state.group.length;
     $('groupTools').hidden = g < 2;
-    $('groupCount').textContent = `${g} caras seleccionadas`;
-    $('faceListNote').textContent = !it ? 'Sube un archivo para ver sus caras.'
-      : busy ? (it.kind === 'video' ? 'Buscando las caras del video…' : 'Buscando caras…')
-      : !hs.length ? 'No encontramos caras. Si hay alguna, tócala en la imagen para cubrirla.'
-      : 'Un clic muestra la cara en la imagen; doble clic la cubre o la deja visible. Para elegir varias, mantén el clic y arrastra un cuadrado.';
+    $('groupCount').textContent = T('{n} caras seleccionadas', { n: g });
+    $('faceListNote').textContent = !it ? T('Sube un archivo para ver sus caras.')
+      : busy ? T(it.kind === 'video' ? 'Buscando las caras del video…' : 'Buscando caras…')
+      : !hs.length ? T('No encontramos caras. Si hay alguna, tócala en la imagen para cubrirla.')
+      : T('Un clic muestra la cara en la imagen; doble clic la cubre o la deja visible. Para elegir varias, mantén el clic y arrastra un cuadrado.');
     const box = $('faceList');
-    const key = JSON.stringify([it && it.id, hs.map(h => [h.fid = h.fid || ++uid, h.keep, isSel(h), thumbOf(it, h).length])]);
+    const key = JSON.stringify([window.I18N.lang(), it && it.id, hs.map(h => [h.fid = h.fid || ++uid, h.keep, isSel(h), thumbOf(it, h).length])]);
     if (key === facesShown) return;
+    // Drawing the list again must not lose the keyboard focus of the face being changed
+    const focused = box.contains(document.activeElement) ? document.activeElement.dataset.fid : null;
     facesShown = key; box.innerHTML = '';
     hs.forEach((h, i) => {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'face-item';
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'face-item'; b.dataset.fid = h.fid;
+      // A toggle button: pressed = covered. Its name says which face and where it is.
       b.setAttribute('aria-pressed', String(!h.keep));
       if (isSel(h)) b.classList.add('sel');
-      const label = `Cara ${i + 1}: ${h.keep ? 'visible' : 'cubierta'}`;
-      b.setAttribute('aria-label', label + '. Un toque la muestra; doble toque ' + (h.keep ? 'la cubre' : 'la deja visible')); b.title = label;
+      const pos = placeOf(it, h), at = it.kind === 'video' && h.thumbT != null && !h.static ? fmt(h.thumbT) : null;
+      b.setAttribute('aria-label', T(at ? 'Cubrir cara {i}, {pos}, en {t}' : 'Cubrir cara {i}, {pos}', { i: i + 1, pos, t: at }));
+      b.title = T('Cara {i}: {state}', { i: i + 1, state: T(h.keep ? 'visible' : 'cubierta') });
       const url = thumbOf(it, h);
-      b.innerHTML = `<span class="fi-pic">${url ? `<img alt="" draggable="false" src="${url}">` : ''}<span class="fi-mk" aria-hidden="true">${h.keep ? '' : '✓'}</span></span><span class="fi-txt">${h.keep ? 'Visible' : 'Cubierta'}</span>`;
+      b.innerHTML = `<span class="fi-pic">${url ? `<img alt="" draggable="false" src="${url}">` : ''}<span class="fi-mk" aria-hidden="true">${h.keep ? '' : '✓'}</span></span><span class="fi-txt" aria-hidden="true">${T(h.keep ? 'Visible' : 'Cubierta')}</span>`;
       // One click: show that face (selected in the image; in a video, at the moment of its picture).
       // Two clicks in a row on the same face: cover it or leave it visible. Timed by hand, so a
       // double tap on a phone works too (the list is drawn again after the first click).
       // In a group of selected faces, a double click changes the whole group
-      b.onclick = () => {
+      // With the keyboard or a screen reader (a click with no mouse: detail 0), activating the face
+      // covers it or leaves it visible, as its pressed state says
+      b.onclick = e => {
         if (listDrag.done) { listDrag.done = false; return; }
+        if (e.detail === 0) {
+          state.sel = h; state.group = [];
+          if (it.kind === 'video') { ev.pause(); if (h.thumbT != null && !h.static) ev.currentTime = h.thumbT; }
+          setKeep(it, h, !h.keep); announce(faceSay(it, h)); return;
+        }
         const now = performance.now(), twice = lastPick.h === h && now - lastPick.t < 400;
         const group = lastPick.group || [];
         lastPick = { h: twice ? null : h, t: now, group: state.group.slice() };
         if (twice && group.length > 1 && group.includes(h)) { state.group = group; return setGroupKeep(!h.keep); }
-        if (twice) return setKeep(it, h, !h.keep);
+        if (twice) { setKeep(it, h, !h.keep); announce(faceSay(it, h)); return; }
         state.sel = h; state.group = [];
         if (it.kind === 'video') { ev.pause(); if (h.thumbT != null && !h.static) ev.currentTime = h.thumbT; }
         draw();
       };
       box.appendChild(b);
     });
+    if (focused) { const f = box.querySelector(`[data-fid="${focused}"]`); if (f) f.focus(); }
     // Keep the selected face in view inside the list
     const sel = box.querySelector('.sel');
     if (sel && (sel.offsetTop < box.scrollTop || sel.offsetTop + sel.offsetHeight > box.scrollTop + box.clientHeight)) box.scrollTop = sel.offsetTop - 8;
@@ -268,6 +303,7 @@
         .filter(([b, h]) => h && b.right > q.left && b.left < q.right && b.bottom > q.top && b.top < q.bottom).map(([, h]) => h);
       listDrag.done = true; setTimeout(() => { listDrag.done = false; }, 0);
       selectGroup(inside);
+      announce(inside.length ? P(inside.length, 'Se seleccionó una cara.', 'Se seleccionaron {n} caras.') : T('Ninguna cara en el cuadrado.'));
     };
     box.addEventListener('pointerup', end);
     box.addEventListener('pointercancel', () => { if (m && m.el) m.el.remove(); m = null; });
@@ -276,6 +312,7 @@
     const it = cur(); if (!loaded(it)) return;
     handlesOf(it).forEach(h => { h.keep = !e.target.checked; h.manual = true; });
     it.reviewed = false; draw();
+    announce(T(e.target.checked ? 'Todas las caras cubiertas.' : 'Todas las caras visibles.'));
   };
 
 
@@ -310,7 +347,9 @@
     const all = [...fileList], media = all.filter(f => /^(image|video)\//.test(f.type));
     const room = MAX_FILES - state.items.length, accepted = media.slice(0, Math.max(0, room));
     const skipped = all.length - accepted.length;
-    flash = skipped ? `${skipped} archivo${skipped === 1 ? '' : 's'} no se agregó: solo fotos y videos, hasta ${MAX_FILES} en total.` : '';
+    flash = skipped ? () => P(skipped, '{n} archivo no se agregó: solo fotos y videos, hasta {max} en total.', '{n} archivos no se agregaron: solo fotos y videos, hasta {max} en total.', { max: MAX_FILES }) : '';
+    if (flash) announce(flash(), true);
+    if (accepted.length) announce(P(accepted.length, 'Se agregó 1 archivo. Buscando rostros…', 'Se agregaron {n} archivos. Buscando rostros…'));
     accepted.forEach(file => {
       const item = { id: ++uid, name: file.name, kind: file.type.startsWith('video/') ? 'video' : 'image', url: URL.createObjectURL(file), masks: [], status: 'loading', note: '', warn: false, token: 0, style: { ...state.def } };
       state.items.push(item);
@@ -394,26 +433,27 @@
       (it.kind !== 'video' ? detectItem(it) : analyzeVideo(it)).finally(() => { active--; pump(); refresh(); });
     }
   }
-  const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
   function photoNote(item, n) {
     item.warn = false;
-    return n ? `Encontramos ${plural(n, 'rostro', 'rostros')}. Revisa que no falte ninguno: puedes agregar más con un clic.`
-      : 'No encontramos rostros. Puedes marcarlos a mano con un clic.';
+    return n ? P(n, 'Encontramos {n} rostro. Revisa que no falte ninguno: puedes agregar más con un clic.', 'Encontramos {n} rostros. Revisa que no falte ninguno: puedes agregar más con un clic.')
+      : T('No encontramos rostros. Puedes marcarlos a mano con un clic.');
   }
   function videoNote(item) {
     const auto = item.tracks.filter(t => t.auto), n = item.n || 0, failed = item.failed || 0;
     item.warn = failed > 0;
-    return (!auto.length ? 'No encontramos rostros en el video. Puedes agregar una máscara fija con un clic.'
-      : `Encontramos ${plural(auto.length, 'rostro', 'rostros')} en el video. Reproduce el video, o avanza de a poco con ‹ ›, para revisar que las máscaras sigan cada cara.`)
-      + (failed ? ` No pudimos analizar ${failed} de ${n} momentos del video: revísalo con atención antes de descargar.` : '');
+    return (!auto.length ? T('No encontramos rostros en el video. Puedes agregar una máscara fija con un clic.')
+      : P(auto.length, 'Encontramos {n} rostro en el video. Reproduce el video, o avanza de a poco con ‹ ›, para revisar que las máscaras sigan cada cara.', 'Encontramos {n} rostros en el video. Reproduce el video, o avanza de a poco con ‹ ›, para revisar que las máscaras sigan cada cara.'))
+      + (failed ? T(' No pudimos analizar {f} de {n} momentos del video: revísalo con atención antes de descargar.', { f: failed, n }) : '');
   }
   const errorNote = (e, video) => e && e.daily
-    ? `Hoy se alcanzó el límite de detecciones automáticas del servicio. Puedes ${video ? 'agregar máscaras fijas con un clic sobre cada rostro' : 'cubrir los rostros a mano haciendo clic sobre cada uno'}, o volver mañana.`
-    : video ? 'No pudimos analizar el video. Puedes agregar máscaras fijas con un clic sobre cada rostro.' : 'No pudimos conectar con el servidor de detección. Puedes cubrir los rostros a mano haciendo clic sobre cada uno.';
+    ? T(video ? 'Hoy se alcanzó el límite de detecciones automáticas del servicio. Puedes agregar máscaras fijas con un clic sobre cada rostro, o volver mañana.' : 'Hoy se alcanzó el límite de detecciones automáticas del servicio. Puedes cubrir los rostros a mano haciendo clic sobre cada uno, o volver mañana.')
+    : T(video ? 'No pudimos analizar el video. Puedes agregar máscaras fijas con un clic sobre cada rostro.' : 'No pudimos conectar con el servidor de detección. Puedes cubrir los rostros a mano haciendo clic sobre cada uno.');
+  // When the file on screen is ready, its note is read aloud
+  const sayNote = item => { if (cur() === item && item.note) announce(T('{name}: {note}', { name: item.name, note: item.note() }), item.warn); };
 
   async function detectItem(item) {
     const token = item.token;
-    item.status = 'detecting'; item.note = 'Buscando rostros en la foto…'; item.warn = false; refresh();
+    item.status = 'detecting'; item.note = () => T('Buscando rostros en la foto…'); item.warn = false; refresh();
     try {
       const clean = document.createElement('canvas'); clean.width = item.w; clean.height = item.h;
       clean.getContext('2d').drawImage(item.img, 0, 0, item.w, item.h);
@@ -429,11 +469,12 @@
         if (old) { Object.assign(m, { manual: true, keep: old.keep, fid: old.fid, x: old.x, y: old.y, r: old.r }); if (state.sel === old) state.sel = m; }
         item.masks.push(m);
       });
-      item.status = 'ready'; item.note = photoNote(item, faces.length);
+      const nf = faces.length; item.status = 'ready'; item.note = () => photoNote(item, nf); item.note();
     } catch (e) {
       if (item.removed || token !== item.token) return;
-      item.status = 'error'; item.warn = true; item.note = errorNote(e, false);
+      item.status = 'error'; item.warn = true; item.note = () => errorNote(e, false);
     }
+    sayNote(item);
     if (cur() === item) draw();
   }
 
@@ -580,11 +621,12 @@
       }));
       await videoThumbs(item, stale);
       if (stale()) return;
-      item.analyzed = true; item.status = 'ready'; item.note = videoNote(item);
+      item.analyzed = true; item.status = 'ready'; item.note = () => videoNote(item); item.note();
     } catch (e) {
       if (stale()) return;
-      item.status = 'error'; item.warn = true; item.note = errorNote(e, true);
+      item.status = 'error'; item.warn = true; item.note = () => errorNote(e, true);
     }
+    sayNote(item);
     if (cur() === item) draw();
   }
   $('detect').onclick = () => { const it = cur(); if (loaded(it)) enqueueDetect(it); };
@@ -675,7 +717,10 @@
   function updateBar() {
     const it = cur(); if (!it || it.kind !== 'video' || !it.duration) return;
     $('vplay').textContent = ev.paused ? '▶' : '❚❚';
-    $('vplay').setAttribute('aria-label', ev.paused ? 'Reproducir' : 'Pausar');
+    $('vplay').setAttribute('aria-label', T(ev.paused ? 'Reproducir' : 'Pausar'));
+    $('vseek').setAttribute('aria-valuetext', T('{a} de {b}', { a: fmt(ev.currentTime), b: fmt(it.duration) }));
+    $('vspeed').textContent = decimal(ev.playbackRate) + '×';
+    $('vspeed').setAttribute('aria-label', T('Velocidad: {s}×', { s: decimal(ev.playbackRate) }));
     if (!seeking) $('vseek').value = Math.round(ev.currentTime / it.duration * 1000);
     $('vtime').textContent = `${fmt(ev.currentTime)} / ${fmt(it.duration)}`;
   }
@@ -694,11 +739,10 @@
   const SPEEDS = [1, 0.5, 0.25];
   $('vspeed').onclick = () => {
     const next = SPEEDS[(SPEEDS.indexOf(ev.playbackRate) + 1) % SPEEDS.length] || 1;
-    ev.playbackRate = next; $('vspeed').textContent = String(next).replace('.', ',') + '×';
-    $('vspeed').setAttribute('aria-label', `Velocidad: ${String(next).replace('.', ',')}×`);
+    ev.playbackRate = next; updateBar();
   };
   document.addEventListener('keydown', e => {
-    if (!/^Arrow(Left|Right)$/.test(e.key) || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || (dlg && dlg.open)) return;
+    if (e.defaultPrevented || !/^Arrow(Left|Right)$/.test(e.key) || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || (dlg && dlg.open)) return;
     const it = cur(); if (!it || it.kind !== 'video' || !loaded(it)) return;
     e.preventDefault(); stepVideo(e.key === 'ArrowLeft' ? -1 : 1);
   });
@@ -745,6 +789,7 @@
       if (sel) {
         $('size').value = Math.round(it.kind === 'video' ? sel.scale * 100 : sel.r / baseR(it) * 100);
         $('sizeOut').textContent = $('size').value + '%';
+        $('size').setAttribute('aria-valuetext', $('size').value + '%');
       }
       placePop(it, nowOf(it));
       $('hint').hidden = handlesOf(it).length > 0 || it.status === 'detecting' || it.status === 'queued';
@@ -759,10 +804,10 @@
     $('canvasWrap').classList.toggle('on', loaded(it));
     $('vbar').hidden = !(isVid && loaded(it));
     $('loadingMsg').hidden = !it || loaded(it);
-    $('loadingMsg').textContent = !it ? '' : it.status === 'broken' ? 'No pudimos abrir este archivo.'
-      : it.status === 'toolong' ? 'Este video dura más de 1 minuto. Recórtalo y súbelo de nuevo.' : 'Cargando archivo…';
+    $('loadingMsg').textContent = !it ? '' : it.status === 'broken' ? T('No pudimos abrir este archivo.')
+      : it.status === 'toolong' ? T('Este video dura más de 1 minuto. Recórtalo y súbelo de nuevo.') : T('Cargando archivo…');
     $('hint').hidden = true;
-    $('hint').firstElementChild.textContent = isVid ? 'Pausa y toca un rostro para cubrirlo en todo el video' : 'Toca un rostro para cubrirlo';
+    $('hint').firstElementChild.textContent = T(isVid ? 'Pausa y toca un rostro para cubrirlo en todo el video' : 'Toca un rostro para cubrirlo');
     if (isVid && loaded(it)) { if (ev.dataset.id !== String(it.id)) { ev.pause(); ev.src = it.url; ev.dataset.id = it.id; } }
     else if (ev.dataset.id) { ev.pause(); ev.removeAttribute('src'); ev.dataset.id = ''; ev.load(); }
     if (loaded(it)) { canvas.width = it.w; canvas.height = it.h; }
@@ -776,25 +821,30 @@
   };
   const PENDING = ['loading', 'queued', 'detecting'];
   function badgeFor(it) {
-    if (it.kind === 'video' && it.status === 'detecting') { const left = timeLeft(it); return [`Analizando ${Math.round((it.progress || 0) * 100)}%` + (left ? ` · ${secs(left)}` : ''), '']; }
+    if (it.kind === 'video' && it.status === 'detecting') { const left = timeLeft(it); return [T('Analizando {p}%', { p: Math.round((it.progress || 0) * 100) }) + (left ? ` · ${secs(left)}` : ''), '']; }
     const hs = handlesOf(it);
     if (it.status === 'ready' || (it.status === 'error' && hs.length)) {
       const cov = hs.filter(m => !m.keep).length, vis = hs.length - cov;
-      return [`${cov} cubierto${cov === 1 ? '' : 's'}` + (vis ? ` · ${vis} visible${vis === 1 ? '' : 's'}` : ''), 'ok'];
+      return [P(cov, '{n} cubierto', '{n} cubiertos') + (vis ? P(vis, ' · {n} visible', ' · {n} visibles') : ''), 'ok'];
     }
-    return BADGE[it.status] || ['', ''];
+    const b = BADGE[it.status];
+    return b ? [T(b[0]), b[1]] : ['', ''];
   }
   const exportable = it => loaded(it) && !PENDING.includes(it.status) && (it.kind !== 'video' || !!videoType);
   const thumbsEl = $('thumbs');
+  let wasPending = false;
   function renderTray() {
     $('tray').hidden = state.items.length === 0;
     const imgs = state.items.filter(i => i.kind === 'image'), vids = state.items.length - imgs.length;
     const usable = state.items.filter(i => !['broken', 'toolong'].includes(i.status));
     const pending = usable.filter(i => PENDING.includes(i.status)).length;
-    $('trayTitle').textContent = `Tus archivos (${state.items.length})`;
+    $('trayTitle').textContent = T('Tus archivos ({n})', { n: state.items.length });
     $('trayStatus').textContent = pending
-      ? `Detectando rostros: ${usable.length - pending} de ${usable.length} archivos listos`
-      : [imgs.length && `${imgs.length} foto${imgs.length === 1 ? '' : 's'}`, vids && `${vids} video${vids === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+      ? T('Detectando rostros: {a} de {b} archivos listos', { a: usable.length - pending, b: usable.length })
+      : [imgs.length && P(imgs.length, '{n} foto', '{n} fotos'), vids && P(vids, '{n} video', '{n} videos')].filter(Boolean).join(' · ');
+    // All files done: said once
+    if (wasPending && !pending && usable.length > 1) announce(T('Terminamos de buscar rostros en {n} archivos.', { n: usable.length }));
+    wasPending = pending > 0;
     // Rebuild only what changed: keep elements keyed by id so thumbnails don't flicker
     const seen = new Set();
     state.items.forEach((it, idx) => {
@@ -806,18 +856,19 @@
         el.innerHTML = `<button type="button" class="pick">${media}</button><span class="badge"></span><button type="button" class="x">×</button>`;
         el.querySelector('.pick').onclick = () => { state.current = it.id; state.sel = null; showItem(); };
         el.querySelector('.x').onclick = () => removeItem(it.id);
-        el.querySelector('.pick').setAttribute('aria-label', 'Abrir ' + it.name);
-        el.querySelector('.x').setAttribute('aria-label', 'Quitar ' + it.name);
       }
       const [txt, cls] = badgeFor(it), b = el.querySelector('.badge');
-      b.textContent = txt; b.className = 'badge ' + cls;
+      b.textContent = txt; b.className = 'badge ' + cls; b.setAttribute('aria-hidden', 'true');
+      el.querySelector('.pick').setAttribute('aria-label', txt ? T('Abrir {name}: {state}', { name: it.name, state: txt }) : T('Abrir {name}', { name: it.name }));
+      el.querySelector('.x').setAttribute('aria-label', T('Quitar {name}', { name: it.name }));
       el.setAttribute('aria-current', String(it.id === state.current));
       if (thumbsEl.children[idx] !== el) thumbsEl.insertBefore(el, thumbsEl.children[idx] || null);
     });
     [...thumbsEl.querySelectorAll('.thumb[data-id]')].forEach(el => { if (!seen.has(el.dataset.id)) el.remove(); });
     let add = thumbsEl.querySelector('.add');
     if (state.items.length < MAX_FILES) {
-      if (!add) { add = document.createElement('label'); add.className = 'thumb add'; add.htmlFor = 'file'; add.innerHTML = '<span>+<small>Agregar</small></span>'; }
+      if (!add) { add = document.createElement('label'); add.className = 'thumb add'; add.htmlFor = 'file'; add.setAttribute('role', 'button'); add.tabIndex = 0; }
+      add.innerHTML = `<span aria-hidden="true">+<small>${T('Agregar')}</small></span>`; add.setAttribute('aria-label', T('Agregar más archivos'));
       thumbsEl.appendChild(add);
     } else if (add) add.remove();
     return { pending, usable };
@@ -828,61 +879,66 @@
     renderFaces();
     // Paso 3: faces of the current file
     $('facesStep').classList.toggle('locked', !it);
-    $('panelFile').textContent = it ? it.name : 'Sube un archivo para empezar';
+    $('panelFile').textContent = it ? it.name : T('Sube un archivo para empezar');
     $('panelFile').title = it ? it.name : '';
     const ok = loaded(it), busy = !!(it && PENDING.includes(it.status)), isVid = !!(it && it.kind === 'video');
     $('detect').disabled = !ok || busy;
-    $('detect').textContent = busy ? (isVid ? 'Analizando…' : 'Detectando…') : (isVid ? 'Analizar de nuevo' : 'Detectar de nuevo');
+    $('detect').textContent = T(busy ? (isVid ? 'Analizando…' : 'Detectando…') : (isVid ? 'Analizar de nuevo' : 'Detectar de nuevo'));
+    // The image, for screen readers: which file, and how many faces are covered and visible
+    const hsAll = ok ? handlesOf(it) : [], covN = hsAll.filter(h => !h.keep).length;
+    canvas.setAttribute('aria-label', !ok ? T('Sube un archivo para empezar') : hsAll.length
+      ? T('Vista previa de {name}: {c} cubiertas y {v} visibles. Para elegir qué caras cubrir, usa la lista de caras.', { name: it.name, c: covN, v: hsAll.length - covN })
+      : T('Vista previa de {name}: no hay caras marcadas. Enter agrega una máscara.', { name: it.name }));
     $('clear').disabled = !ok;
     $('count').textContent = ok ? handlesOf(it).filter(m => !m.keep).length : '–';
     $('legend').hidden = !(ok && handlesOf(it).some(m => m.keep));
     if (!ok) $('maskPop').hidden = true;
     const note = $('facesNote');
-    if (flash) { note.className = 'note warn'; note.textContent = flash; }
+    if (flash) { note.className = 'note warn'; note.textContent = flash(); }
     else if (isVid && it.status === 'detecting') {
       note.className = 'note';
       const left = timeLeft(it);
-      note.textContent = `Analizando el video: ${Math.round((it.progress || 0) * 100)}%` + (left ? `, quedan aprox. ${secs(left)}` : '') + `. ${PACE_TEXT}`
-        + ` (este video: unos ${secs(it.duration * SECONDS_PER_VIDEO_SECOND)})`
-        + '. Enviamos solo algunos cuadros para buscar rostros; el video no sale de tu dispositivo y los cuadros no se guardan.';
+      note.textContent = T('Analizando el video: {p}%', { p: Math.round((it.progress || 0) * 100) }) + (left ? T(', quedan aprox. {t}', { t: secs(left) }) : '') + `. ${PACE_TEXT()}`
+        + T(' (este video: unos {d})', { d: secs(it.duration * SECONDS_PER_VIDEO_SECOND) })
+        + T('. Enviamos solo algunos cuadros para buscar rostros; el video no sale de tu dispositivo y los cuadros no se guardan.');
     } else if (isVid && it.status === 'queued' && it.duration) {
       note.className = 'note';
-      note.textContent = `Este video está en cola para buscar rostros. ${PACE_TEXT}: este tardará unos ${secs(it.duration * SECONDS_PER_VIDEO_SECOND)}.`;
-    } else { note.className = 'note' + (it && it.warn ? ' warn' : ''); note.textContent = (it && it.note) || 'Haz clic sobre cada rostro. Arrastra una máscara para moverla.'; }
+      note.textContent = `${T('Este video está en cola para buscar rostros.')} ${PACE_TEXT()}` + T(': este tardará unos {d}.', { d: secs(it.duration * SECONDS_PER_VIDEO_SECOND) });
+    } else { note.className = 'note' + (it && it.warn ? ' warn' : ''); note.textContent = (it && it.note && it.note()) || T('Haz clic sobre cada rostro. Arrastra una máscara para moverla.'); }
     // Paso 4: review. Files with something to check must be confirmed before processing.
     const ready = state.items.filter(exportable), toReview = ready.filter(needsReview).length;
     $('finish').hidden = state.items.length === 0;
     $('reviewStep').classList.toggle('locked', ready.length === 0);
     $('openReview').disabled = pending > 0 || ready.length === 0 || exporting;
     $('reviewNote').className = 'note' + (toReview ? ' warn' : '');
-    $('reviewNote').textContent = pending > 0 ? 'Cuando termine la detección podrás ver cómo quedará cada archivo.'
-      : toReview ? `${plural(toReview, 'archivo necesita', 'archivos necesitan')} tu revisión antes de procesarlos: caras dudosas, caras visibles o videos que hay que mirar completos.`
-      : ready.length ? 'Todo revisado. Igual puedes ver la vista previa de cómo quedará cada archivo.' : 'Antes de procesar, mira cómo quedará cada archivo.';
+    $('reviewNote').textContent = pending > 0 ? T('Cuando termine la detección podrás ver cómo quedará cada archivo.')
+      : toReview ? P(toReview, '{n} archivo necesita tu revisión antes de procesarlo: caras dudosas, caras visibles o videos que hay que mirar completos.', '{n} archivos necesitan tu revisión antes de procesarlos: caras dudosas, caras visibles o videos que hay que mirar completos.')
+      : T(ready.length ? 'Todo revisado. Igual puedes ver la vista previa de cómo quedará cada archivo.' : 'Antes de procesar, mira cómo quedará cada archivo.');
     // Paso 5: process once, then download or share what was processed
     $('downloadStep').classList.toggle('locked', state.items.length === 0);
     const todo = toProcess(), fresh = processed();
     if (!exporting) {
       const pbtn = $('process');
       pbtn.disabled = pending > 0 || !todo.length;
-      pbtn.textContent = pending > 0 ? `Detectando rostros (${usable.length - pending}/${usable.length})…`
-        : todo.length ? (state.items.some(i => i.out) ? `Procesar ${plural(todo.length, 'archivo', 'archivos')} más` : `Procesar ${plural(todo.length, 'archivo', 'archivos')}`)
-        : fresh.length ? 'Todo procesado' : 'Procesar archivos';
+      pbtn.textContent = pending > 0 ? T('Detectando rostros ({a}/{b})…', { a: usable.length - pending, b: usable.length })
+        : todo.length ? (state.items.some(i => i.out) ? P(todo.length, 'Procesar {n} archivo más', 'Procesar {n} archivos más') : P(todo.length, 'Procesar {n} archivo', 'Procesar {n} archivos'))
+        : T(fresh.length ? 'Todo procesado' : 'Procesar archivos');
       const vids = todo.filter(i => i.kind === 'video'), secsVid = vids.reduce((a, i) => a + i.duration, 0);
       $('processNote').className = 'note' + (toReview ? ' warn' : '');
-      $('processNote').textContent = (toReview ? `Revisa ${plural(toReview, 'archivo', 'archivos')} para poder procesarlos. ` : '')
-        + (vids.length ? `Los videos tardarán unos ${secs(secsVid)}.` : '');
+      $('processNote').textContent = (toReview ? P(toReview, 'Revisa {n} archivo para poder procesarlo. ', 'Revisa {n} archivos para poder procesarlos. ') : '')
+        + (vids.length ? T('Los videos tardarán unos {t}.', { t: secs(secsVid) }) : '');
       const chosen = fresh.filter(i => state.chosen.has(i.id));
       $('downloadAll').disabled = !fresh.length;
-      $('downloadAll').textContent = fresh.length > 1 ? `Descargar todo (${fresh.length}, .zip)` : 'Descargar todo';
+      $('downloadAll').textContent = fresh.length > 1 ? T('Descargar todo ({n}, .zip)', { n: fresh.length }) : T('Descargar todo');
       $('downloadSel').disabled = !chosen.length;
-      $('downloadSel').textContent = chosen.length ? `Descargar seleccionados (${chosen.length})` : 'Descargar seleccionados';
+      $('downloadSel').textContent = chosen.length ? T('Descargar seleccionados ({n})', { n: chosen.length }) : T('Descargar seleccionados');
       $('share').disabled = !fresh.length;
-      $('share').textContent = chosen.length ? `Compartir seleccionados (${chosen.length})` : 'Compartir todo (WhatsApp, Instagram…)';
+      $('share').textContent = chosen.length ? T('Compartir seleccionados ({n})', { n: chosen.length }) : T('Compartir todo (WhatsApp, Instagram…)');
     }
     renderOuts();
     const vids = state.items.some(i => i.kind === 'video');
     $('downloadNote').hidden = !(vids && !videoType);
-    $('downloadNote').textContent = 'Este navegador no puede crear videos; prueba con Chrome, Edge, Firefox o Safari actualizados.';
+    $('downloadNote').textContent = T('Este navegador no puede crear videos; prueba con Chrome, Edge, Firefox o Safari actualizados.');
   }
 
   /* ---------- Interaction: add, select, drag masks ----------
@@ -956,14 +1012,49 @@
   };
   $('remove').onclick = () => {
     const it = cur(); if (!it || !state.sel) return;
+    const fromPop = $('maskPop').contains(document.activeElement);
     if (it.kind === 'video') it.tracks = it.tracks.filter(t => t !== state.sel); else it.masks = it.masks.filter(m => m !== state.sel);
     it.reviewed = false; state.sel = null; draw();
+    announce(T('Máscara quitada.'));
+    if (fromPop) canvas.focus(); // the control disappears: keep the keyboard on the image
   };
+  /* Keyboard on the image (it can take the focus): Enter adds a mask in the middle, the arrows
+     move the selected mask, + and − resize it. Left and right with nothing selected step the
+     video (handled below, on the document). */
+  canvas.addEventListener('keydown', e => {
+    const it = cur(); if (!loaded(it)) return;
+    const h = state.sel, k = e.shiftKey ? 0.05 : 0.01, d = Math.max(2, Math.round(Math.min(it.w, it.h) * k));
+    if (e.key === 'Enter') {
+      e.preventDefault(); if (it.kind === 'video') ev.pause();
+      let m;
+      if (it.kind === 'video') { m = { static: true, keys: [{ t: 0, x: it.w / 2, y: it.h / 2, r: baseR(it) }], keep: false, dx: 0, dy: 0, scale: 1 }; it.tracks.push(m); }
+      else { m = { x: it.w / 2, y: it.h / 2, r: baseR(it), keep: false }; it.masks.push(m); }
+      it.reviewed = false; state.sel = m; state.group = []; draw();
+      announce(T('Máscara agregada en el centro. Muévela con las flechas; + y − cambian su tamaño.'));
+    } else if (h && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {
+      e.preventDefault();
+      const dx = e.key === 'ArrowLeft' ? -d : e.key === 'ArrowRight' ? d : 0, dy = e.key === 'ArrowUp' ? -d : e.key === 'ArrowDown' ? d : 0;
+      if (it.kind === 'video') { h.dx += dx; h.dy += dy; if (h.static) h.thumbUrl = null; } else { h.x += dx; h.y += dy; }
+      it.reviewed = false; draw();
+    } else if (h && !h.keep && ['+', '=', '-', '−', '_'].includes(e.key)) {
+      e.preventDefault();
+      const f = ['+', '='].includes(e.key) ? 1.1 : 1 / 1.1;
+      if (it.kind === 'video') { h.scale = Math.min(4, Math.max(0.2, h.scale * f)); if (h.static) h.thumbUrl = null; }
+      else h.r = Math.min(baseR(it) * 4, Math.max(baseR(it) * 0.2, h.r * f));
+      it.reviewed = false; draw();
+      announce(T('Tamaño {n}%.', { n: $('size').value }));
+    }
+  });
+  // Labels that open a file picker work like buttons with the keyboard too
+  document.addEventListener('keydown', e => {
+    const l = e.target.closest && e.target.closest('label[role="button"]');
+    if (l && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); l.click(); }
+  });
   $('clear').onclick = () => { const it = cur(); if (!it) return; if (it.kind === 'video') it.tracks = []; else it.masks = []; it.reviewed = false; state.sel = null; draw(); };
   document.addEventListener('keydown', e => {
     if (/INPUT|TEXTAREA/.test(document.activeElement.tagName) || (dlg && dlg.open)) return;
     if ((e.key === 'Delete' || e.key === 'Backspace') && state.sel && !state.sel.auto) $('remove').click();
-    if (e.key === 'Escape' && (state.group.length || state.sel)) { state.group = []; state.sel = null; draw(); }
+    if (e.key === 'Escape' && (state.group.length || state.sel)) { state.group = []; state.sel = null; draw(); announce(T('Selección quitada.')); }
   });
 
   /* ---------- Export ---------- */
@@ -1022,7 +1113,7 @@
   function baseNames(items) {
     const used = new Map();
     return items.map(it => {
-      const base = (it.name.replace(/\.[^.]+$/, '') || 'archivo').replace(/[\\/:*?"<>|]+/g, '-') + '-protegida';
+      const base = (it.name.replace(/\.[^.]+$/, '') || T('archivo')).replace(/[\\/:*?"<>|]+/g, '-') + T('-protegida');
       const n = (used.get(base) || 0) + 1; used.set(base, n);
       return base + (n > 1 ? `-${n}` : '');
     });
@@ -1098,15 +1189,18 @@
     const btn = $('process');
     try {
       for (let i = 0; i < items.length; i++) {
-        const prefix = items.length > 1 ? `Procesando ${i + 1} de ${items.length}` : 'Procesando';
+        const prefix = items.length > 1 ? T('Procesando {i} de {n}', { i: i + 1, n: items.length }) : T('Procesando');
         const label = extra => { btn.textContent = `${prefix}${items[i].kind === 'video' ? ' (video)' : ''}… ${extra || ''}`.trim(); };
         label();
         await prepareOne(items[i], label);
         renderOuts();
       }
-      if (items.some(i => i.out && i.out.silent)) flash = 'El navegador no permitió copiar el sonido: algún video quedó sin audio.';
+      if (items.some(i => i.out && i.out.silent)) flash = () => T('El navegador no permitió copiar el sonido: algún video quedó sin audio.');
+      announce(P(items.length, 'Listo: 1 archivo procesado. Ya puedes descargarlo o compartirlo.', 'Listo: {n} archivos procesados. Ya puedes descargarlos o compartirlos.'));
+      if (flash) announce(flash(), true);
     } catch (_) {
-      flash = 'No pudimos procesar los archivos. Inténtalo de nuevo sin cambiar de pestaña.';
+      flash = () => T('No pudimos procesar los archivos. Inténtalo de nuevo sin cambiar de pestaña.');
+      announce(flash(), true);
     } finally { exporting = false; refresh(); }
   }
 
@@ -1134,7 +1228,7 @@
       if (!fresh) state.chosen.delete(it.id);
       el.classList.toggle('stale', !fresh);
       el.setAttribute('aria-checked', String(fresh && state.chosen.has(it.id)));
-      el.setAttribute('aria-label', `${it.name}${fresh ? '' : ': cambió, procésalo de nuevo'}`);
+      el.setAttribute('aria-label', fresh ? it.name : T('{name}: cambió, procésalo de nuevo', { name: it.name }));
       if (box.children[idx] !== el) box.insertBefore(el, box.children[idx] || null);
     });
     [...box.children].forEach(el => { if (!seen.has(el.dataset.id)) el.remove(); });
@@ -1142,7 +1236,7 @@
     $('selectAll').checked = !!fresh.length && n === fresh.length;
     $('selectAll').indeterminate = n > 0 && n < fresh.length;
     $('selectAll').disabled = !fresh.length;
-    $('selCount').textContent = fresh.length ? `${n} de ${fresh.length} seleccionados` : '';
+    $('selCount').textContent = fresh.length ? T('{n} de {m} seleccionados', { n, m: fresh.length }) : '';
   }
   $('selectAll').onchange = e => {
     processed().forEach(it => { if (e.target.checked) state.chosen.add(it.id); else state.chosen.delete(it.id); });
@@ -1162,14 +1256,14 @@
     try {
       if (how === 'share') {
         const list = files.map(f => new File([f.blob], f.name, { type: f.blob.type }));
-        if (!navigator.canShare({ files: list })) { flash = 'Tu teléfono no permite compartir estos archivos juntos. Descárgalos y compártelos desde la galería.'; return; }
-        try { await navigator.share({ files: list, title: 'Archivos protegidos con Resguardo' }); flash = ''; }
-        catch (e) { if (e.name !== 'AbortError') flash = 'No pudimos abrir el menú para compartir.'; }
+        if (!navigator.canShare({ files: list })) { flash = () => T('Tu teléfono no permite compartir estos archivos juntos. Descárgalos y compártelos desde la galería.'); announce(flash(), true); return; }
+        try { await navigator.share({ files: list, title: T('Archivos protegidos con Resguardo') }); flash = ''; }
+        catch (e) { if (e.name !== 'AbortError') { flash = () => T('No pudimos abrir el menú para compartir.'); announce(flash(), true); } }
       } else if (files.length === 1) save(files[0].blob, files[0].name);
       else {
         const data = [];
         for (const f of files) data.push({ name: f.name, data: new Uint8Array(await f.blob.arrayBuffer()) });
-        save(makeZip(data), 'archivos-protegidos.zip');
+        save(makeZip(data), T('archivos-protegidos.zip'));
       }
     } finally { refresh(); }
   }
@@ -1186,18 +1280,18 @@
   const LOW_CONF = 90, SMALL_FACE = 0.04;
   function reviewIssues(it) {
     const out = [], hs = handlesOf(it), covered = hs.filter(h => !h.keep).length, vis = hs.length - covered;
-    if (it.status === 'error') out.push('La detección automática no funcionó en este archivo: confirma que todas las caras estén cubiertas.');
-    if (!hs.length) out.push('No hay ninguna cara cubierta. Confirma que en este archivo no aparece nadie.');
-    else if (!covered) out.push('Todas las caras quedan visibles. Confirma que nadie más necesita protección.');
-    else if (vis) out.push(`${vis === 1 ? 'Una cara quedará visible' : vis + ' caras quedarán visibles'}: confirma que son las personas correctas.`);
+    if (it.status === 'error') out.push(T('La detección automática no funcionó en este archivo: confirma que todas las caras estén cubiertas.'));
+    if (!hs.length) out.push(T('No hay ninguna cara cubierta. Confirma que en este archivo no aparece nadie.'));
+    else if (!covered) out.push(T('Todas las caras quedan visibles. Confirma que nadie más necesita protección.'));
+    else if (vis) out.push(P(vis, 'Una cara quedará visible: confirma que es la persona correcta.', '{n} caras quedarán visibles: confirma que son las personas correctas.'));
     if (it.kind === 'video') {
-      out.push('Mira el video completo para confirmar que cada máscara sigue su cara todo el tiempo.');
-      if (it.failed) out.push(`No pudimos analizar ${plural(it.failed, 'momento', 'momentos')} del video: revísalo con atención.`);
+      out.push(T('Mira el video completo para confirmar que cada máscara sigue su cara todo el tiempo.'));
+      if (it.failed) out.push(P(it.failed, 'No pudimos analizar {n} momento del video: revísalo con atención.', 'No pudimos analizar {n} momentos del video: revísalo con atención.'));
     } else {
       const auto = hs.filter(m => m.auto && !m.keep);
       const low = auto.filter(m => m.conf != null && m.conf < LOW_CONF).length;
-      if (low) out.push(`${low === 1 ? 'Una cara se detectó' : low + ' caras se detectaron'} con poca seguridad: revisa que estén bien cubiertas.`);
-      if (auto.some(m => (m.r * 2) / 1.15 < SMALL_FACE * Math.min(it.w, it.h))) out.push('Hay caras muy pequeñas: revisa que no falte ninguna cerca de ellas.');
+      if (low) out.push(P(low, 'Una cara se detectó con poca seguridad: revisa que esté bien cubierta.', '{n} caras se detectaron con poca seguridad: revisa que estén bien cubiertas.'));
+      if (auto.some(m => (m.r * 2) / 1.15 < SMALL_FACE * Math.min(it.w, it.h))) out.push(T('Hay caras muy pequeñas: revisa que no falte ninguna cerca de ellas.'));
     }
     return out;
   }
@@ -1218,7 +1312,7 @@
     const strip = $('rvStrip'); strip.innerHTML = '';
     rvItems.forEach((it, i) => {
       const b = document.createElement('button'); b.type = 'button';
-      b.setAttribute('aria-label', 'Revisar ' + it.name);
+
       if (it.kind === 'image') {
         const c = document.createElement('canvas'), k = 152 / Math.max(it.w, it.h);
         c.width = Math.max(1, Math.round(it.w * k)); c.height = Math.max(1, Math.round(it.h * k));
@@ -1234,18 +1328,20 @@
     [...$('rvStrip').children].forEach((b, i) => {
       const todo = needsReview(rvItems[i]), mk = b.lastChild;
       b.setAttribute('aria-current', String(i === rvIdx));
-      mk.className = 'mk ' + (todo ? 'todo' : 'ok'); mk.textContent = todo ? '!' : '✓';
+      mk.className = 'mk ' + (todo ? 'todo' : 'ok'); mk.textContent = todo ? '!' : '✓'; mk.setAttribute('aria-hidden', 'true');
+      b.setAttribute('aria-label', T('Revisar {name}: {state}', { name: rvItems[i].name, state: T(todo ? 'Por revisar' : 'Revisado') }));
     });
     const left = rvItems.filter(needsReview).length;
-    $('rvCount').textContent = left ? `${plural(left, 'archivo', 'archivos')} por revisar` : 'Todo revisado';
-    $('rvFoot').textContent = left ? 'Confirma los archivos marcados con "!" para poder procesarlos.'
-      : 'Todo listo. Los archivos se crean en tu dispositivo y no se guardan en ningún servidor.';
+    $('rvCount').textContent = left ? P(left, '{n} archivo por revisar', '{n} archivos por revisar') : T('Todo revisado');
+    $('rvFoot').textContent = T(left ? 'Confirma los archivos marcados con "!" para poder procesarlos.'
+      : 'Todo listo. Los archivos se crean en tu dispositivo y no se guardan en ningún servidor.');
     $('rvDownload').disabled = left > 0 || exporting;
-    $('rvDownload').textContent = 'Procesar archivos';
+    $('rvDownload').textContent = T('Procesar archivos');
   }
   function rvBar(it, v) {
     $('rvPlay').textContent = v.paused ? '▶' : '❚❚';
-    $('rvPlay').setAttribute('aria-label', v.paused ? 'Reproducir' : 'Pausar');
+    $('rvPlay').setAttribute('aria-label', T(v.paused ? 'Reproducir' : 'Pausar'));
+    $('rvSeek').setAttribute('aria-valuetext', T('{a} de {b}', { a: fmt(v.currentTime), b: fmt(it.duration) }));
     if (!rvSeeking) $('rvSeek').value = Math.round(v.currentTime / it.duration * 1000);
     $('rvTime').textContent = `${fmt(v.currentTime)} / ${fmt(it.duration)}`;
   }
@@ -1256,9 +1352,9 @@
     $('rvName').textContent = it.name;
     const issues = reviewIssues(it), todo = needsReview(it);
     $('rvState').className = 'rv-state ' + (todo ? 'todo' : 'ok');
-    $('rvState').textContent = todo ? 'Por revisar' : issues.length ? 'Revisado' : 'Sin observaciones';
+    $('rvState').textContent = T(todo ? 'Por revisar' : issues.length ? 'Revisado' : 'Sin observaciones');
     const ul = $('rvIssues'); ul.innerHTML = '';
-    (issues.length ? issues : ['No encontramos nada que revisar. Igual puedes mirarlo antes de descargar.'])
+    (issues.length ? issues : [T('No encontramos nada que revisar. Igual puedes mirarlo antes de descargar.')])
       .forEach(t => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
     $('rvOk').hidden = !todo;
     $('rvPrev').disabled = rvIdx === 0;
@@ -1304,6 +1400,13 @@
   };
 
   refresh();
+
+  // Another language chosen (i18n.js): every text made here is drawn again
+  document.addEventListener('langchange', () => {
+    facesShown = '';
+    showItem(); renderOuts();
+    if (dlg.open) { buildStrip(); showReview(); }
+  });
 
   // Installable app (PWA): the service worker only keeps the page's own files, never media
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || LOCAL)) {

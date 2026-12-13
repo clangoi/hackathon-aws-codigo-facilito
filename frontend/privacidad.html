@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#000080">
@@ -54,6 +54,9 @@
   .faq summary{font-weight:700;cursor:pointer}
   .faq details p{margin-top:8px;color:var(--muted)}
   footer{padding:32px 0 48px;font-size:14px;color:var(--muted);border-top:1px solid var(--rule)}
+  .nav-right{display:flex;align-items:center;gap:10px}
+  .lang-btn{border:2px solid var(--blue);background:var(--white);color:var(--blue);border-radius:999px;min-height:40px;padding:0 14px;font:700 14px/1 var(--body);cursor:pointer}
+  :focus-visible{outline:3px solid var(--blue);outline-offset:3px}
   footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
   @media (max-width:640px){.two{grid-template-columns:1fr}.flow article{padding-left:24px;padding-top:70px}}
 </style>
@@ -62,7 +65,10 @@
 <header>
   <div class="wrap nav">
     <a class="brand" href="index.html"><img src="assets/logo.webp" alt="" width="34" height="34">Resguardo</a>
-    <a class="btn" href="index.html#herramienta">Proteger una foto</a>
+    <div class="nav-right">
+      <button type="button" class="lang-btn" data-lang-toggle lang="en" aria-label="Read this page in English">English</button>
+      <a class="btn" href="index.html#herramienta">Proteger una foto</a>
+    </div>
   </div>
 </header>
 
@@ -147,5 +153,6 @@
     <a href="index.html#herramienta">Volver a la herramienta</a>
   </div>
 </footer>
+<script src="i18n.js"></script>
 </body>
 </html>
