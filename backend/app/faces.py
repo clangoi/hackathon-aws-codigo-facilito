@@ -35,9 +35,12 @@ class Face:
     height: int
     match: bool = False
     similarity: float | None = None
+    confidence: float | None = None  # how sure DetectFaces is that this is a face (0-100)
 
     def as_dict(self) -> dict:
         d = {"x": self.x, "y": self.y, "width": self.width, "height": self.height, "match": self.match}
+        if self.confidence is not None:
+            d["confidence"] = round(self.confidence, 1)
         if self.similarity is not None:
             d["similarity"] = round(self.similarity, 1)
         return d
@@ -152,7 +155,7 @@ def detect_faces(client, image: bytes, references: list[bytes] | None = None, si
                         best[j] = sim
 
     result = DetectionResult(references_without_face=without_face)
-    for box, sim in zip(boxes, best):
+    for det, box, sim in zip(detected, boxes, best):
         x, y, w, h = _to_pixels(box, width, height)
-        result.faces.append(Face(x, y, w, h, match=sim is not None, similarity=sim))
+        result.faces.append(Face(x, y, w, h, match=sim is not None, similarity=sim, confidence=det.get("Confidence")))
     return result

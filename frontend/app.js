@@ -26,7 +26,7 @@
   const MAX_FILES = 50, DETECT_CONCURRENCY = 3, MAX_SIDE = 2400;
   // Videos: the browser samples frames, the backend finds faces in them, video-tracks.js follows
   // each face between samples. The video file itself is never uploaded.
-  const MAX_VIDEO_SECONDS = 180, MAX_SAMPLES = 180, MIN_STEP = 0.5, VIDEO_SIDE = 1280, REF_EVERY = 3;
+  const MAX_VIDEO_SECONDS = 60, MAX_SAMPLES = 120, MIN_STEP = 0.5, VIDEO_SIDE = 1280, REF_EVERY = 3;
   const Tracks = window.ResguardoTracks;
   // sel: the selected mask (photo) or track (video), or null
   const state = { mode: 'blur', intensity: 80, sticker: EMOJIS[1], customSticker: null, items: [], current: null, sel: null, cover: 'all', refs: [] };
@@ -82,11 +82,12 @@
     document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
     $('blurField').hidden = state.mode !== 'blur';
     $('stickerField').hidden = state.mode !== 'sticker';
+    state.items.forEach(it => { it.reviewed = false; });
     draw();
   });
   // Same formula as the canvas blur (radius * intensity * 0.55), for a 32px-radius sample face
   const updateBlurPreview = () => $('bpFace').style.setProperty('--blur', Math.max(6, 32 * (state.intensity / 100) * 0.55) + 'px');
-  $('intensity').oninput = e => { state.intensity = +e.target.value; $('intensityOut').textContent = state.intensity + '%'; updateBlurPreview(); draw(); };
+  $('intensity').oninput = e => { state.items.forEach(it => { it.reviewed = false; }); state.intensity = +e.target.value; $('intensityOut').textContent = state.intensity + '%'; updateBlurPreview(); draw(); };
   updateBlurPreview();
 
   /* ---------- Which faces to cover: all, or all except some people ----------
@@ -241,7 +242,7 @@
       return resp.json();
     }
   }
-  const toBox = (b, pad) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2, r: Math.max(b.width / 2, b.height / 2.4) * pad, match: b.match === true });
+  const toBox = (b, pad) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2, r: Math.max(b.width / 2, b.height / 2.4) * pad, match: b.match === true, conf: b.confidence });
   function markRefs(refs, withoutFace) {
     let changed = false;
     refs.forEach((r, i) => { const bad = withoutFace.has(i); if (r.bad !== bad) { r.bad = bad; changed = true; } });
@@ -249,7 +250,7 @@
   }
 
   const queue = []; let active = 0;
-  function enqueueDetect(item) { item.status = 'queued'; item.token++; queue.push(item); pump(); refresh(); }
+  function enqueueDetect(item) { item.reviewed = false; item.status = 'queued'; item.token++; queue.push(item); pump(); refresh(); }
   function pump() {
     while (active < DETECT_CONCURRENCY && queue.length) {
       const it = queue.shift(); if (it.removed) continue;
@@ -269,7 +270,7 @@
       if (item.removed || token !== item.token) return;
       if (refs.length) markRefs(refs, new Set(references_without_face));
       item.masks = item.masks.filter(m => !m.auto); // re-detecting replaces earlier automatic masks
-      faces.forEach(b => { const f = toBox(b, 1.15); item.masks.push({ auto: true, keep: refs.length > 0 && f.match, x: f.x, y: f.y, r: f.r }); });
+      faces.forEach(b => { const f = toBox(b, 1.15); item.masks.push({ auto: true, keep: refs.length > 0 && f.match, x: f.x, y: f.y, r: f.r, conf: f.conf }); });
       const kept = item.masks.filter(m => m.keep).length;
       item.status = 'ready'; item.warn = false;
       if (!faces.length) item.note = 'No encontramos rostros. Puedes marcarlos a mano con un clic.';
@@ -337,7 +338,7 @@
       if (stale()) return;
       if (failed === n) throw new Error('no frame analyzed');
       if (refs.length) markRefs(refs, noFace);
-      item.step = step;
+      item.step = step; item.failed = failed;
       item.tracks = item.tracks.filter(t => !t.auto).concat(
         Tracks.build(frames).map(tr => ({ auto: true, keys: tr.keys, keep: refs.length > 0 && tr.keep, dx: 0, dy: 0, scale: 1 })));
       const auto = item.tracks.filter(t => t.auto), kept = auto.filter(t => t.keep).length;
@@ -480,7 +481,7 @@
     $('vbar').hidden = !(isVid && loaded(it));
     $('loadingMsg').hidden = !it || loaded(it);
     $('loadingMsg').textContent = !it ? '' : it.status === 'broken' ? 'No pudimos abrir este archivo.'
-      : it.status === 'toolong' ? `Este video dura más de ${MAX_VIDEO_SECONDS / 60} minutos. Recórtalo y súbelo de nuevo.` : 'Cargando archivo…';
+      : it.status === 'toolong' ? 'Este video dura más de 1 minuto. Recórtalo y súbelo de nuevo.' : 'Cargando archivo…';
     $('hint').hidden = true;
     $('hint').firstElementChild.textContent = isVid ? 'Pausa y toca un rostro para cubrirlo en todo el video' : 'Toca un rostro para cubrirlo';
     if (isVid && loaded(it)) { if (ev.dataset.id !== String(it.id)) { ev.pause(); ev.src = it.url; ev.dataset.id = it.id; } }
@@ -562,20 +563,28 @@
       note.className = 'note';
       note.textContent = `Analizando el video: ${Math.round((it.progress || 0) * 100)}%. Enviamos solo algunos cuadros para buscar rostros; el video no sale de tu dispositivo y los cuadros no se guardan.`;
     } else { note.className = 'note' + (it && it.warn ? ' warn' : ''); note.textContent = (it && it.note) || 'Haz clic sobre cada rostro. Arrastra una máscara para moverla.'; }
-    // Paso 4: downloads
-    const ready = state.items.filter(exportable);
+    // Paso 4: review. Files with something to check must be confirmed before downloading.
+    const ready = state.items.filter(exportable), toReview = ready.filter(needsReview).length;
+    $('reviewStep').classList.toggle('locked', ready.length === 0);
+    $('openReview').disabled = pending > 0 || ready.length === 0 || exporting;
+    $('reviewNote').className = 'note' + (toReview ? ' warn' : '');
+    $('reviewNote').textContent = pending > 0 ? 'Cuando termine la detección podrás ver cómo quedará cada archivo.'
+      : toReview ? `${plural(toReview, 'archivo necesita', 'archivos necesitan')} tu revisión antes de descargar: caras dudosas, caras visibles o videos que hay que mirar completos.`
+      : ready.length ? 'Todo revisado. Igual puedes ver la vista previa de cómo quedará cada archivo.' : 'Antes de descargar, mira cómo quedará cada archivo.';
+    // Paso 5: downloads
     const nImg = ready.filter(i => i.kind === 'image').length, nVid = ready.length - nImg;
     $('downloadStep').classList.toggle('locked', state.items.length === 0);
     const all = $('downloadAll');
     if (!exporting) {
-      all.disabled = pending > 0 || ready.length === 0;
+      all.disabled = pending > 0 || ready.length === 0 || toReview > 0;
       const what = [nImg && plural(nImg, 'foto', 'fotos'), nVid && plural(nVid, 'video', 'videos')].filter(Boolean).join(' y ');
       all.textContent = pending > 0 ? `Detectando rostros (${usable.length - pending}/${usable.length})…`
+        : toReview ? `Revisa ${plural(toReview, 'archivo', 'archivos')} antes de descargar`
         : ready.length > 1 ? `Descargar todo (${what}, .zip)` : nVid ? 'Descargar video protegido' : 'Descargar foto protegida';
       $('download').textContent = isVid ? 'Descargar solo este video' : 'Descargar solo esta foto';
     }
     $('download').hidden = ready.length < 2;
-    $('download').disabled = exporting || !(it && exportable(it));
+    $('download').disabled = exporting || !(it && exportable(it)) || needsReview(it);
     const vids = state.items.some(i => i.kind === 'video');
     $('downloadNote').textContent = 'Los archivos descargados no incluyen la ubicación ni otros datos de los originales.'
       + (vids && videoType ? ' Los videos se preparan reproduciéndolos: tardan lo mismo que duran. No cambies de pestaña mientras tanto.' : '')
@@ -598,6 +607,7 @@
     if (!h) {
       if (it.kind === 'video') { h = { static: true, keys: [{ t: 0, x: p.x, y: p.y, r: baseR(it) }], keep: false, dx: 0, dy: 0, scale: 1 }; it.tracks.push(h); }
       else { h = { x: p.x, y: p.y, r: baseR(it) }; it.masks.push(h); }
+      it.reviewed = false;
     }
     state.sel = h;
     drag = it.kind === 'video' ? { p, ox: h.dx, oy: h.dy } : { p, ox: h.x, oy: h.y };
@@ -609,7 +619,7 @@
     if (drag && state.sel) {
       const nx = drag.ox + p.x - drag.p.x, ny = drag.oy + p.y - drag.p.y;
       if (it.kind === 'video') { state.sel.dx = nx; state.sel.dy = ny; } else { state.sel.x = nx; state.sel.y = ny; }
-      paint();
+      it.reviewed = false; paint();
     } else canvas.style.cursor = hit(masksOf(it, nowOf(it)), p) ? 'move' : 'crosshair';
   });
   canvas.addEventListener('pointerup', () => drag = null);
@@ -617,15 +627,15 @@
   $('size').oninput = e => {
     const it = cur(), m = state.sel; if (!it || !m) return;
     if (it.kind === 'video') m.scale = (+e.target.value) / 100; else m.r = baseR(it) * (+e.target.value) / 100;
-    draw();
+    it.reviewed = false; draw();
   };
-  $('toggleKeep').onclick = () => { if (!state.sel) return; state.sel.keep = !state.sel.keep; draw(); };
+  $('toggleKeep').onclick = () => { const it = cur(); if (!it || !state.sel) return; state.sel.keep = !state.sel.keep; it.reviewed = false; draw(); };
   $('remove').onclick = () => {
     const it = cur(); if (!it || !state.sel) return;
     if (it.kind === 'video') it.tracks = it.tracks.filter(t => t !== state.sel); else it.masks = it.masks.filter(m => m !== state.sel);
-    state.sel = null; draw();
+    it.reviewed = false; state.sel = null; draw();
   };
-  $('clear').onclick = () => { const it = cur(); if (!it) return; if (it.kind === 'video') it.tracks = []; else it.masks = []; state.sel = null; draw(); };
+  $('clear').onclick = () => { const it = cur(); if (!it) return; if (it.kind === 'video') it.tracks = []; else it.masks = []; it.reviewed = false; state.sel = null; draw(); };
   document.addEventListener('keydown', e => { if ((e.key === 'Delete' || e.key === 'Backspace') && state.sel && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) $('remove').click(); });
 
   /* ---------- Export ---------- */
@@ -752,6 +762,119 @@
   }
   $('download').onclick = () => { const it = cur(); if (it && exportable(it)) runExport([it], $('download')); };
   $('downloadAll').onclick = () => runExport(state.items.filter(exportable), $('downloadAll'));
+
+  /* ---------- Review before downloading ----------
+     Shows each file exactly as it will be downloaded (no editor marks) and lists what to
+     check. Files with something to check must be confirmed; any later edit undoes that. */
+  const LOW_CONF = 90, SMALL_FACE = 0.04;
+  function reviewIssues(it) {
+    const out = [], hs = handlesOf(it), covered = hs.filter(h => !h.keep).length, vis = hs.length - covered;
+    if (it.status === 'error') out.push('La detección automática no funcionó en este archivo: confirma que todas las caras estén cubiertas.');
+    if (!hs.length) out.push('No hay ninguna cara cubierta. Confirma que en este archivo no aparece nadie.');
+    else if (!covered) out.push('Todas las caras quedan visibles. Confirma que nadie más necesita protección.');
+    else if (vis) out.push(`${vis === 1 ? 'Una cara quedará visible' : vis + ' caras quedarán visibles'}: confirma que son las personas correctas.`);
+    if (it.kind === 'video') {
+      out.push('Mira el video completo para confirmar que cada máscara sigue su cara todo el tiempo.');
+      if (it.failed) out.push(`No pudimos analizar ${plural(it.failed, 'momento', 'momentos')} del video: revísalo con atención.`);
+    } else {
+      const auto = hs.filter(m => m.auto && !m.keep);
+      const low = auto.filter(m => m.conf != null && m.conf < LOW_CONF).length;
+      if (low) out.push(`${low === 1 ? 'Una cara se detectó' : low + ' caras se detectaron'} con poca seguridad: revisa que estén bien cubiertas.`);
+      if (auto.some(m => (m.r * 2) / 1.15 < SMALL_FACE * Math.min(it.w, it.h))) out.push('Hay caras muy pequeñas: revisa que no falte ninguna cerca de ellas.');
+    }
+    return out;
+  }
+  function needsReview(it) { return !!it && !it.reviewed && reviewIssues(it).length > 0; }
+
+  const dlg = $('review'), rvCanvas = $('rvCanvas'), rvCtx = rvCanvas.getContext('2d');
+  let rvItems = [], rvIdx = 0, rv = null, rvSeeking = false; // rv: hidden <video> of the file shown
+  function openReview() {
+    rvItems = state.items.filter(exportable);
+    if (!rvItems.length) return;
+    ev.pause();
+    rvIdx = Math.max(0, rvItems.findIndex(needsReview));
+    buildStrip(); showReview();
+    dlg.showModal();
+  }
+  dlg.addEventListener('close', () => { if (rv) { dropVideo(rv); rv = null; } refresh(); });
+  function buildStrip() {
+    const strip = $('rvStrip'); strip.innerHTML = '';
+    rvItems.forEach((it, i) => {
+      const b = document.createElement('button'); b.type = 'button';
+      b.setAttribute('aria-label', 'Revisar ' + it.name);
+      if (it.kind === 'image') {
+        const c = document.createElement('canvas'), k = 152 / Math.max(it.w, it.h);
+        c.width = Math.max(1, Math.round(it.w * k)); c.height = Math.max(1, Math.round(it.h * k));
+        const cx = c.getContext('2d'); cx.scale(k, k); render(cx, it, false, it.img, 0);
+        b.appendChild(c);
+      } else { const s = document.createElement('span'); s.className = 'vid'; s.textContent = '▶ Video'; b.appendChild(s); }
+      const mk = document.createElement('span'); b.appendChild(mk);
+      b.onclick = () => { rvIdx = i; showReview(); };
+      strip.appendChild(b);
+    });
+  }
+  function updateStrip() {
+    [...$('rvStrip').children].forEach((b, i) => {
+      const todo = needsReview(rvItems[i]), mk = b.lastChild;
+      b.setAttribute('aria-current', String(i === rvIdx));
+      mk.className = 'mk ' + (todo ? 'todo' : 'ok'); mk.textContent = todo ? '!' : '✓';
+    });
+    const left = rvItems.filter(needsReview).length;
+    $('rvCount').textContent = left ? `${plural(left, 'archivo', 'archivos')} por revisar` : 'Todo revisado';
+    $('rvFoot').textContent = left ? 'Confirma los archivos marcados con "!" para poder descargar.'
+      : 'Todo listo. Los archivos se crean en tu dispositivo y no se guardan en ningún servidor.';
+    $('rvDownload').disabled = left > 0 || exporting;
+    $('rvDownload').textContent = rvItems.length > 1 ? 'Descargar todo' : 'Descargar';
+  }
+  function rvBar(it, v) {
+    $('rvPlay').textContent = v.paused ? '▶' : '❚❚';
+    $('rvPlay').setAttribute('aria-label', v.paused ? 'Reproducir' : 'Pausar');
+    if (!rvSeeking) $('rvSeek').value = Math.round(v.currentTime / it.duration * 1000);
+    $('rvTime').textContent = `${fmt(v.currentTime)} / ${fmt(it.duration)}`;
+  }
+  function showReview() {
+    const it = rvItems[rvIdx]; if (!it) return;
+    if (rv) { dropVideo(rv); rv = null; }
+    rvCanvas.width = it.w; rvCanvas.height = it.h;
+    $('rvName').textContent = it.name;
+    const issues = reviewIssues(it), todo = needsReview(it);
+    $('rvState').className = 'rv-state ' + (todo ? 'todo' : 'ok');
+    $('rvState').textContent = todo ? 'Por revisar' : issues.length ? 'Revisado' : 'Sin observaciones';
+    const ul = $('rvIssues'); ul.innerHTML = '';
+    (issues.length ? issues : ['No encontramos nada que revisar. Igual puedes mirarlo antes de descargar.'])
+      .forEach(t => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+    $('rvOk').hidden = !todo;
+    $('rvPrev').disabled = rvIdx === 0;
+    $('rvNext').disabled = rvIdx === rvItems.length - 1;
+    $('rvBar').hidden = it.kind !== 'video';
+    if (it.kind === 'video') {
+      const v = rv = hiddenVideo(it.url);
+      const paintRv = () => { if (rv === v && v.readyState >= 2) { render(rvCtx, it, false, v, v.currentTime); rvBar(it, v); } };
+      const loop = () => { if (rv !== v || v.paused || v.ended) return; paintRv(); v.requestVideoFrameCallback ? v.requestVideoFrameCallback(loop) : requestAnimationFrame(loop); };
+      ['loadeddata', 'seeked', 'pause', 'ended'].forEach(e => v.addEventListener(e, paintRv));
+      v.addEventListener('play', () => { rvBar(it, v); loop(); });
+    } else render(rvCtx, it, false, it.img, 0);
+    updateStrip();
+  }
+  $('rvPlay').onclick = () => { if (!rv) return; if (rv.paused) { if (rv.ended) rv.currentTime = 0; rv.play().catch(() => {}); } else rv.pause(); };
+  $('rvSeek').oninput = e => { const it = rvItems[rvIdx]; if (!rv || !it) return; rvSeeking = true; rv.currentTime = it.duration * (+e.target.value) / 1000; };
+  $('rvSeek').onchange = () => { rvSeeking = false; };
+  $('rvOk').onclick = () => {
+    rvItems[rvIdx].reviewed = true;
+    const after = rvItems.findIndex((x, i) => i > rvIdx && needsReview(x)), any = rvItems.findIndex(needsReview);
+    if (after >= 0 || any >= 0) rvIdx = after >= 0 ? after : any;
+    showReview();
+  };
+  $('rvPrev').onclick = () => { if (rvIdx > 0) { rvIdx--; showReview(); } };
+  $('rvNext').onclick = () => { if (rvIdx < rvItems.length - 1) { rvIdx++; showReview(); } };
+  $('rvEdit').onclick = () => {
+    const it = rvItems[rvIdx]; dlg.close();
+    state.current = it.id; state.sel = null; showItem();
+    $('herramienta').scrollIntoView({ behavior: 'smooth' });
+  };
+  $('rvClose').onclick = () => dlg.close();
+  $('rvDownload').onclick = () => { const items = rvItems.slice(); dlg.close(); runExport(items, $('downloadAll')); };
+  $('openReview').onclick = openReview;
 
   /* ---------- Reset ---------- */
   $('reset').onclick = () => {

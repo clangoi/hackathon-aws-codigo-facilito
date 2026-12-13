@@ -31,7 +31,7 @@ class FakeRekognition:
         self.refs_seen = []
 
     def detect_faces(self, Image, Attributes):
-        return {"FaceDetails": [{"BoundingBox": b} for b in self.faces]}
+        return {"FaceDetails": [{"BoundingBox": b, "Confidence": 99.87} for b in self.faces]}
 
     def compare_faces(self, SourceImage, TargetImage, SimilarityThreshold):
         self.compare_calls += 1
@@ -63,8 +63,8 @@ def test_detects_all_faces_in_pixels(client, monkeypatch):
     assert r.status_code == 200
     assert r.json() == {
         "faces": [
-            {"x": 40, "y": 40, "width": 100, "height": 100, "match": False},
-            {"x": 240, "y": 20, "width": 80, "height": 80, "match": False},
+            {"x": 40, "y": 40, "width": 100, "height": 100, "match": False, "confidence": 99.9},
+            {"x": 240, "y": 20, "width": 80, "height": 80, "match": False, "confidence": 99.9},
         ],
         "references_without_face": [],
     }
@@ -209,3 +209,10 @@ def test_decompression_bomb_is_rejected(client, monkeypatch):
     Image.new("1", (8000, 7000)).save(buf, format="PNG")  # 56 MP in a tiny file
     r = client.post("/detect-faces", files={"file": ("bomb.png", buf.getvalue(), "image/png")})
     assert r.status_code == 400
+
+
+def test_faces_include_confidence(client, monkeypatch):
+    use(monkeypatch, FakeRekognition([{"Left": 0.1, "Top": 0.1, "Width": 0.2, "Height": 0.2}]))
+    r = client.post("/detect-faces", files={"file": ("a.jpg", jpeg(), "image/jpeg")})
+    assert r.status_code == 200
+    assert r.json()["faces"][0]["confidence"] == 99.9
