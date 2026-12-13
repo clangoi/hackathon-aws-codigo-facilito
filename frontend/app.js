@@ -68,8 +68,7 @@
     $('bpFace').hidden = st.mode !== 'blur'; $('bpPixel').hidden = st.mode !== 'pixel';
     $('stickerField').hidden = st.mode !== 'sticker';
     $('intensity').value = st.intensity; $('intensityOut').textContent = st.intensity + '%';
-    $('styleNote').textContent = it ? 'Se aplica solo a este archivo. Los archivos que agregues empiezan con el último tipo elegido.'
-      : 'Se aplicará a los archivos que agregues. Después podrás cambiarlo en cada archivo.';
+    $('styleNote').hidden = !!it;
     updateBlurPreview(); renderStickerButtons();
   }
 
@@ -189,9 +188,7 @@
     const it = cur(), mode = modeOf(it);
     document.querySelectorAll('[data-cover]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.cover === mode)));
     $('refField').hidden = mode === 'all';
-    $('coverNote').textContent = it
-      ? `Se aplica solo a «${it.name}». Cada archivo tiene su propio modo; las personas que elijas se usan en todos los archivos con el mismo modo.`
-      : 'Se aplicará a los archivos que agregues. Después podrás cambiarlo en cada archivo.';
+    $('coverNote').hidden = !!it; // the details are in the "Cómo funciona" section
     renderRefs();
   }
   $('refFile').onchange = async e => {
@@ -272,13 +269,10 @@
     $('refCount').textContent = list.length;
     const bad = list.filter(r => r.bad).length;
     $('refNote').className = 'note' + (bad ? ' warn' : '');
+    $('refNote').hidden = !bad && list.length > 0;
     $('refNote').textContent = bad
       ? `En ${bad === 1 ? 'una de estas fotos' : bad + ' de estas fotos'} (borde rojo) no encontramos una cara. Prueba con otra donde se vea de frente.`
-      : (pick
-        ? 'Toca en tus archivos la cara de cada persona que quieras cubrir. La buscamos en todo el video y en los demás archivos con «Solo algunas»; las demás caras quedan visibles. También puedes subir una foto de su cara (+).'
-        : 'Toca en tus archivos la cara de cada persona que quiera aparecer y elige "Dejar visible a esta persona": la buscamos en todos los archivos con «Todas menos algunas». También puedes subir una foto de su cara de frente (+).')
-        + (pick ? ' Con × la persona queda visible y pasa a «Todas menos algunas».' : ' Con × la persona se vuelve a cubrir y pasa a «Solo algunas».')
-        + ' Las usamos solo para comparar y no se guardan.';
+      : 'Toca una cara en tus archivos o sube una foto (+).';
   }
   const loaded = it => !!(it && (it.img || (it.kind === 'video' && it.w)));
   // A file must be checked again (its mode, or the people of its mode, changed). Without people
@@ -944,9 +938,7 @@
       const vids = todo.filter(i => i.kind === 'video'), secsVid = vids.reduce((a, i) => a + i.duration, 0);
       $('processNote').className = 'note' + (toReview ? ' warn' : '');
       $('processNote').textContent = (toReview ? `Revisa ${plural(toReview, 'archivo', 'archivos')} para poder procesarlos. ` : '')
-        + (todo.length ? 'Procesamos cada archivo una sola vez; después puedes descargarlos o compartirlos sin esperar.'
-          + (vids.length ? ` Los videos se procesan reproduciéndolos: estos tardarán unos ${secs(secsVid)}. No cambies de pestaña mientras tanto.` : '')
-          : fresh.length ? 'Elige qué descargar o compartir. Si cambias algo en un archivo, tendrás que procesarlo de nuevo.' : '');
+        + (vids.length ? `Los videos tardarán unos ${secs(secsVid)}.` : '');
       const chosen = fresh.filter(i => state.chosen.has(i.id));
       $('downloadAll').disabled = !fresh.length;
       $('downloadAll').textContent = fresh.length > 1 ? `Descargar todo (${fresh.length}, .zip)` : 'Descargar todo';
@@ -957,8 +949,8 @@
     }
     renderOuts();
     const vids = state.items.some(i => i.kind === 'video');
-    $('downloadNote').textContent = 'Los archivos descargados no incluyen la ubicación ni otros datos de los originales. Los archivos procesados quedan solo en esta pestaña: no se suben a ningún servidor.'
-      + (vids && !videoType ? ' Este navegador no puede crear videos; prueba con Chrome, Edge, Firefox o Safari actualizados.' : '');
+    $('downloadNote').hidden = !(vids && !videoType);
+    $('downloadNote').textContent = 'Este navegador no puede crear videos; prueba con Chrome, Edge, Firefox o Safari actualizados.';
   }
 
   /* ---------- Interaction: add, select, drag masks ----------

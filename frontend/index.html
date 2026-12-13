@@ -204,6 +204,8 @@
 
   .panel{display:flex;flex-direction:column}
   .file-head{padding:14px 20px;border-bottom:2px solid var(--blue);background:var(--butter-soft);display:flex;flex-direction:column;gap:4px;min-width:0}
+  .file-head-row{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+  .help-link{font-size:12.5px;font-weight:700;color:var(--blue)}
   .file-head strong{font:700 16px/1.25 var(--display);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* Revisar y descargar: a lo ancho, debajo del editor */
   .finish{display:grid;grid-template-columns:300px minmax(0,1fr);margin-top:18px;background:var(--white);border:2px solid var(--blue);border-radius:var(--radius);overflow:hidden}
@@ -275,6 +277,13 @@
   .btn.danger:hover{background:#FBE9E7}
 
   /* How it works */
+  .details{margin-top:clamp(28px,4vw,44px);background:var(--white);border:2px solid var(--blue);border-radius:var(--radius);overflow:hidden;scroll-margin-top:72px}
+  .details h3{font:700 20px/1.2 var(--display);padding:20px 24px;border-bottom:1px solid var(--rule)}
+  .details details{border-bottom:1px solid var(--rule)}
+  .details details:last-child{border-bottom:0}
+  .details summary{cursor:pointer;padding:16px 24px;font-weight:700;font-size:16px;color:var(--blue)}
+  .details summary:hover{background:var(--butter-soft)}
+  .details ul{margin:0;padding:0 24px 18px 44px;display:flex;flex-direction:column;gap:8px;font-size:15px;line-height:1.55}
   .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border:2px solid var(--blue);border-radius:var(--radius);overflow:hidden;background:var(--white)}
   @media (max-width:820px){.steps{grid-template-columns:minmax(0,1fr)}}
   .steps article{padding:28px;display:flex;flex-direction:column;gap:12px;border-right:1px solid var(--rule);border-top:10px solid var(--pink)}
@@ -420,7 +429,7 @@
 
         <div class="panel">
           <div class="file-head" id="fileHead">
-            <span class="tag">Archivo</span>
+            <div class="file-head-row"><span class="tag">Archivo</span><a class="help-link" href="#detalles">¿Cómo funciona?</a></div>
             <strong id="panelFile">Sube un archivo para empezar</strong>
           </div>
           <div class="step">
@@ -430,12 +439,12 @@
               <button type="button" data-cover="except" aria-pressed="false">Todas menos algunas</button>
               <button type="button" data-cover="pick" aria-pressed="false">Solo algunas</button>
             </div>
-            <p class="note" id="coverNote">Se aplicará a los archivos que agregues. Después podrás cambiarlo en cada archivo.</p>
+            <p class="note" id="coverNote">Se aplicará a los archivos que agregues.</p>
             <div class="field" id="refField" hidden>
               <div class="field-row"><span id="refTitle">Personas que quedarán visibles</span><output id="refCount">0</output></div>
               <div class="refs" id="refs"></div>
               <input type="file" id="refFile" accept="image/*" multiple hidden>
-              <p class="note" id="refNote">Sube una foto de cada persona que quiera aparecer, por ejemplo la profesora o el profesor. Que se vea su cara de frente. Las usamos solo para comparar y no se guardan.</p>
+              <p class="note" id="refNote">Toca una cara en tus archivos o sube una foto (+).</p>
             </div>
           </div>
 
@@ -457,7 +466,7 @@
               <div class="stickers" id="stickers"></div>
               <input type="file" id="stickerFile" accept="image/*" hidden>
             </div>
-            <p class="note" id="styleNote">Se aplicará a los archivos que agregues. Después podrás cambiarlo en cada archivo.</p>
+            <p class="note" id="styleNote">Se aplicará a los archivos que agregues.</p>
           </div>
 
           <div class="step locked" id="facesStep">
@@ -494,7 +503,7 @@
           <div class="step-head"><h3>Procesar y descargar</h3><span class="tag">Paso 5</span></div>
           <div class="process-row">
             <button class="btn" type="button" id="process">Procesar archivos</button>
-            <p class="note" id="processNote" aria-live="polite">Procesamos cada archivo una sola vez. Después puedes descargarlos o compartirlos sin esperar.</p>
+            <p class="note" id="processNote" aria-live="polite"></p>
           </div>
           <div class="outs-bar" id="outsBar" hidden>
             <label class="select-all"><input type="checkbox" id="selectAll"> Seleccionar todos</label>
@@ -506,7 +515,7 @@
             <button class="btn ghost" type="button" id="downloadSel" disabled>Descargar seleccionados</button>
             <button class="btn ghost" type="button" id="share" hidden disabled>Compartir (WhatsApp, Instagram…)</button>
           </div>
-          <p class="note" id="downloadNote">Los archivos descargados no incluyen la ubicación ni otros datos de los originales.</p>
+          <p class="note warn" id="downloadNote" hidden></p>
         </div>
       </div>
     </div>
@@ -525,6 +534,58 @@
         <article><span class="num">1</span><h3>Sube tus archivos</h3><p>Una o muchas fotos y videos a la vez, desde tu teléfono o computadora.</p></article>
         <article><span class="num">2</span><h3>Cubre los rostros</h3><p>Detectamos los rostros y tú decides cuáles tapar, con difuminado o con un sticker.</p></article>
         <article><span class="num">3</span><h3>Revisa y descarga</h3><p>Mira cómo quedará cada archivo, confirma los que tienen algo que revisar y descárgalos juntos en un .zip. No se guarda nada en ningún servidor.</p></article>
+      </div>
+
+      <div class="details" id="detalles">
+        <h3>Los detalles</h3>
+        <details open>
+          <summary>Qué caras cubrir</summary>
+          <ul>
+            <li>Cada archivo tiene su propio modo: <b>Todas</b>, <b>Todas menos algunas</b> o <b>Solo algunas</b>. Los archivos nuevos empiezan en «Todas».</li>
+            <li><b>Todas menos algunas:</b> cubrimos todas las caras menos las de las personas que quedarán visibles. Para agregar a alguien, toca su cara y elige «Dejar visible a esta persona», o sube una foto de su cara de frente (+).</li>
+            <li><b>Solo algunas:</b> cubrimos solo a las personas que elijas y las demás caras quedan a la vista. Para agregar a alguien, toca su cara.</li>
+            <li>Las personas que eliges se buscan en todo el video y en todos los archivos con el mismo modo.</li>
+            <li>La × junto a una persona la cambia de lista: si estaba cubierta queda visible y pasa a «Todas menos algunas»; si estaba visible se vuelve a cubrir y pasa a «Solo algunas».</li>
+            <li>Si no estamos seguros de quién es una cara, la cubrimos.</li>
+            <li>Si cambias el modo de un archivo, se pierden los ajustes que hiciste a mano en sus caras. Te avisamos antes.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Tipo de máscara</summary>
+          <ul>
+            <li>Cada archivo tiene su propio tipo de máscara: difuminado, pixelado o sticker. Los archivos que agregues empiezan con el último tipo elegido.</li>
+            <li>El difuminado y el pixelado tienen intensidad. Para el sticker puedes buscar un emoji o subir tu propia imagen.</li>
+            <li>Puedes mover una máscara arrastrándola y cambiar su tamaño. Si tocas donde no hay una máscara, agregas una.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Videos</summary>
+          <ul>
+            <li>Aceptamos videos de hasta 1 minuto. Buscar los rostros tarda aprox. 1,5 segundos por cada segundo de video; te mostramos cuánto falta.</li>
+            <li>Al servidor enviamos solo algunos cuadros, 4 por segundo, nunca el video completo. Entre esos cuadros, tu navegador sigue cada cara y ajusta la máscara a su tamaño.</li>
+            <li>Para revisar con calma, pausa o avanza de a poco con ‹ › (o las flechas del teclado) y baja la velocidad a 0,5× o 0,25×.</li>
+            <li>Al tocar una cara la eliges en todo el video. Si tocas donde no hay una cara detectada, agregas una máscara fija para todo el video.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Revisar, procesar y descargar</summary>
+          <ul>
+            <li>Antes de procesar, revisa los archivos que tienen algo que mirar: caras dudosas, caras visibles o videos que hay que ver completos.</li>
+            <li><b>Procesar</b> prepara cada archivo una sola vez. Después puedes descargar todo (en un .zip), descargar solo los seleccionados o compartirlos por WhatsApp, Instagram y otras apps sin esperar de nuevo.</li>
+            <li>Si cambias algo en un archivo ya procesado, hay que procesarlo de nuevo: te lo indicamos en su vista previa.</li>
+            <li>Los videos se procesan reproduciéndolos, así que tardan lo mismo que duran. No cambies de pestaña mientras tanto.</li>
+            <li>Los archivos descargados no incluyen la ubicación ni otros datos de los originales.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Privacidad</summary>
+          <ul>
+            <li>Tus fotos y videos no se guardan en ningún servidor: se revisan en memoria y se descartan.</li>
+            <li>Los archivos procesados quedan solo en esta pestaña hasta que la cierres o empieces de nuevo.</li>
+            <li>Las fotos de las personas que eliges se usan solo para comparar caras y no se guardan.</li>
+            <li>Más detalles en <a href="privacidad.html">Privacidad</a>.</li>
+          </ul>
+        </details>
       </div>
     </div>
   </section>
@@ -551,7 +612,7 @@
 
 <footer>
   <div class="wrap">
-    <span>Resguardo · Proyecto para el Hackathon AWS × Código Facilito</span>
+    <span>Resguardo · Proyecto para el Hackathon AWS × Código Facilito · Equipo HarmanitasMacagi</span>
     <a href="#herramienta">Volver a la herramienta</a>
   </div>
 </footer>
