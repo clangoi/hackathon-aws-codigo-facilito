@@ -37,8 +37,10 @@ Taparles la cara hoy es difícil:
 Resguardo es una página web (instalable como app) que **encuentra las caras con Amazon Rekognition y las cubre en segundos**. La persona decide cuáles tapar y cómo, revisa el resultado y lo descarga o lo comparte directo a WhatsApp o Instagram.
 
 - **Fotos y videos, muchos a la vez**, desde el computador o el teléfono, incluso con la cámara.
-- **Tres tipos de máscara:** difuminado, pixelado o sticker (emoji), con intensidad y tamaño ajustables.
-- **Lista de caras por archivo:** cada cara aparece con una miniatura. Todas empiezan cubiertas y con un toque se deja visible la que se quiera.
+- **Tres tipos de máscara:** difuminado o pixelado con intensidad ajustable, o un sticker (un emoji o una imagen propia).
+- **Lista de caras por archivo:** cada cara aparece con una miniatura. Todas empiezan cubiertas; un clic la destaca en la imagen (en un video, salta al momento en que aparece) y un doble clic la deja visible o la vuelve a cubrir.
+- **Varias caras a la vez:** se arrastra un cuadrado sobre la imagen o la lista para seleccionarlas y cubrirlas o dejarlas visibles juntas.
+- **Ajuste a mano:** cada máscara se arrastra, y su tamaño se cambia con un control que aparece bajo la cara. Un clic donde no hay máscara agrega una.
 - **Videos de hasta 1 minuto:** cada máscara sigue su cara cuadro a cuadro.
 - **Revisión obligatoria** con vista previa antes de descargar. Las caras dudosas se confirman a mano.
 - **Descarga en .zip** o envío directo con la hoja de compartir del teléfono.
@@ -58,7 +60,7 @@ Resguardo es una página web (instalable como app) que **encuentra las caras con
 Una profesora quiere aparecer en el video del acto; sus estudiantes no.
 
 1. Sube el video. Amazon Rekognition encuentra las caras y la página arma la lista de caras del archivo: cada persona aparece una vez, aunque se mueva por todo el video.
-2. Todas empiezan cubiertas. Ella toca su propia cara en la lista.
+2. Todas empiezan cubiertas. Ella hace doble clic en su propia cara en la lista.
 3. Su cara queda visible durante todo el video y las demás siguen cubiertas, con la máscara siguiendo a cada una.
 
 Las miniaturas de la lista se crean en el navegador y no salen de él.
@@ -68,7 +70,7 @@ Las miniaturas de la lista se crean en el navegador y no salen de él.
 ```mermaid
 flowchart LR
     A[Subir fotos o videos] --> B[Detectar caras<br/>Amazon Rekognition]
-    B --> C[Elegir qué cubrir<br/>y con qué máscara]
+    B --> C[Elegir la máscara<br/>y qué caras cubrir]
     C --> D[Revisar con<br/>vista previa]
     D --> E[Descargar .zip<br/>o compartir]
 ```
@@ -134,7 +136,7 @@ El video **nunca se sube**. El navegador toma hasta 4 cuadros por segundo, los e
 | Tiempo por foto | Minutos | Segundos | Segundos, en lotes |
 | Videos | Muy lento | Suben el video completo | Solo viajan algunos cuadros, y se descartan |
 | Guarda tus archivos | No | Muchas veces sí | **No, en ninguna parte** |
-| Dejar visible a una persona | A mano | Poco común | Un toque en la lista de caras, y vale para todo el video |
+| Dejar visible a una persona | A mano | Poco común | Doble clic en la lista de caras, y vale para todo el video |
 | Requiere cuenta o instalar | Programa de edición | Generalmente cuenta | No; es una página que se puede instalar |
 
 Ventajas técnicas:
