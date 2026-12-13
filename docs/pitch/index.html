@@ -106,13 +106,16 @@
   /* Frente al mercado */
   .market h2{margin-bottom:34px}
   .cmp{font-size:23px;line-height:1.3;table-layout:fixed}
-  .cmp th{font-size:21px;padding:0 16px 16px 0;vertical-align:bottom}
+  .cmp th{font-size:21px;padding:0 16px 16px 0;vertical-align:top}
   .cmp td{padding:12px 16px 12px 0;color:var(--muted)}
   .cmp td:first-child{width:21%;color:var(--ink)}
   .cmp td:last-child,.cmp th:last-child{background:var(--navy);color:var(--white);padding-left:20px;font-weight:700}
   .cmp th:last-child{color:var(--yellow);border-radius:18px 18px 0 0;padding-top:16px}
   .cmp tr:last-child td:last-child{border-radius:0 0 18px 18px}
   .cmp .no{color:#B3261E}
+  .cmp .lgs{display:flex;gap:10px;margin-bottom:12px}
+  .cmp .lg{width:52px;height:52px;border-radius:12px;object-fit:contain;display:block}
+  .cmp th:last-child .lg{border-radius:0;width:auto}
   .cmp-foot{margin-top:22px;font:700 32px/1.25 var(--display);color:var(--navy)}
   .src{margin-top:10px;font-size:20px;color:var(--muted)}
   /* La app */
@@ -370,7 +373,7 @@
     <span class="label">07 · Frente al mercado</span>
     <h2>Por qué Resguardo</h2>
     <table class="cmp">
-      <thead><tr><th></th><th>Signal</th><th>YouTube Studio</th><th>Editores en línea<br>(VEED, Picsart, Kapwing)</th><th>Empresariales<br>(brighter AI)</th><th>Resguardo</th></tr></thead>
+      <thead><tr><th></th><th><span class="lgs"><img class="lg" src="assets/logos/signal.svg" alt="Logo de Signal"></span>Signal</th><th><span class="lgs"><img class="lg" src="assets/logos/youtubestudio.svg" alt="Logo de YouTube Studio"></span>YouTube Studio</th><th><span class="lgs"><img class="lg" src="assets/logos/veed.svg" alt="Logo de VEED"><img class="lg" src="assets/logos/picsart.svg" alt="Logo de Picsart"><img class="lg" src="assets/logos/kapwing.webp" alt="Logo de Kapwing"></span>Editores en línea<br>(VEED, Picsart, Kapwing)</th><th><span class="lgs"><img class="lg" src="assets/logos/brighterai.webp" alt="Logo de brighter AI"></span>Empresariales<br>(brighter AI)</th><th><span class="lgs"><img class="lg" src="assets/logos/resguardo.webp" alt="Logo de Resguardo"></span>Resguardo</th></tr></thead>
       <tbody>
         <tr><td>Fotos y videos</td><td class="no">Solo fotos</td><td class="no">Solo videos ya publicados</td><td>Sí</td><td>Sí</td><td>Sí, muchos a la vez</td></tr>
         <tr><td>Máscara que sigue la cara</td><td class="no">No aplica</td><td>Sí</td><td>En algunos</td><td>Sí</td><td>Sí</td></tr>
@@ -381,7 +384,7 @@
       </tbody>
     </table>
     <p class="cmp-foot">La única de la lista que junta fotos y videos, sin subir el video, sin cuenta y gratis.</p>
-    <p class="src">Fuentes: sitios y ayuda oficial de cada servicio, revisados en diciembre de 2026.</p>
+    <p class="src">Fuentes: sitios y ayuda oficial de cada servicio, revisados en diciembre de 2026. Logos de sus respectivos dueños, usados solo para identificarlos.</p>
   </section>
 
   <section data-label="Arquitectura en AWS" class="navy">
