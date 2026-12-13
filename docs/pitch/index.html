@@ -87,7 +87,7 @@
   .step h3{font-size:40px;line-height:1.1}
   .step p{font-size:var(--type-label);color:var(--muted);line-height:1.4}
 
-  /* 5 · Todas menos algunas */
+  /* 5 · Dejar visibles a algunas personas */
   .case{display:grid;grid-template-columns:1fr 1fr;gap:90px;flex:1;align-items:center}
   .class{position:relative;background:var(--white);border-radius:32px;height:560px;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr;padding:50px;gap:30px;place-items:center}
   .p{width:150px;height:150px;border-radius:50%}
@@ -212,7 +212,7 @@
     <div class="steps">
       <div class="step"><span class="num">1</span><h3>Subir</h3><p>Fotos y videos de hasta 1 minuto, o directo desde la cámara.</p></div>
       <div class="step"><span class="num">2</span><h3>Detectar</h3><p>Amazon Rekognition encuentra todas las caras. En video, seguimos cada cara cuadro a cuadro.</p></div>
-      <div class="step"><span class="num">3</span><h3>Cubrir</h3><p>Difuminado, pixelado o sticker. Se ajusta cada máscara a mano.</p></div>
+      <div class="step"><span class="num">3</span><h3>Cubrir</h3><p>Difuminado, pixelado o sticker. Tú eliges qué caras cubrir desde una lista.</p></div>
       <div class="step"><span class="num">4</span><h3>Revisar</h3><p>Vista previa del resultado final. Las caras dudosas se confirman antes de seguir.</p></div>
       <div class="step"><span class="num">5</span><h3>Compartir</h3><p>Descarga en .zip o comparte directo a WhatsApp o Instagram.</p></div>
     </div>
@@ -223,11 +223,12 @@
     <h2>Dejar visibles a algunas personas</h2>
     <div class="case">
       <div>
-        <p class="lead">Una profesora quiere aparecer en la foto del curso; sus estudiantes no.</p>
+        <p class="lead">Una profesora quiere aparecer en el video del acto; sus estudiantes no.</p>
         <ul class="list">
-          <li>Se sube una foto de referencia de la profesora</li>
-          <li>Amazon Rekognition compara cada cara con esa foto</li>
-          <li>Su cara queda visible y todas las demás se cubren</li>
+          <li>Cada cara aparece una vez en la lista, aunque se mueva</li>
+          <li>Todas empiezan cubiertas</li>
+          <li>Doble clic en su cara: queda visible en todo el video</li>
+          <li>Un cuadrado elige varias caras a la vez</li>
         </ul>
       </div>
       <div>
@@ -257,12 +258,12 @@
       </div>
       <div class="arrow" aria-hidden="true"></div>
       <div class="stack">
-        <div class="node"><span class="svc">Amazon Rekognition</span><h3>DetectFaces y CompareFaces</h3></div>
+        <div class="node"><span class="svc">Amazon Rekognition</span><h3>DetectFaces</h3></div>
         <div class="node"><span class="svc">Amazon DynamoDB</span><h3>Tope diario de uso</h3></div>
       </div>
     </div>
     <div class="under">
-      <div><b>IAM mínimo</b>El rol de Lambda solo puede detectar caras, compararlas y llevar el tope diario.</div>
+      <div><b>IAM mínimo</b>El rol de Lambda solo puede analizar caras con Rekognition y llevar el tope diario.</div>
       <div><b>CloudWatch</b>Registros de errores por 14 días, sin imágenes.</div>
       <div><b>Sin S3</b>Ningún archivo se sube a un bucket ni queda en disco.</div>
     </div>
@@ -274,7 +275,7 @@
     <div class="rules">
       <div class="rule"><b>01</b><div><h3>Sin almacenamiento</h3><p class="muted">Fotos y videos se procesan en memoria y se descartan.</p></div></div>
       <div class="rule"><b>02</b><div><h3>El video no se sube</h3><p class="muted">Solo viajan algunos cuadros para detectar las caras.</p></div></div>
-      <div class="rule"><b>03</b><div><h3>Sin huellas de rostros</h3><p class="muted">No usamos colecciones de Rekognition ni guardamos datos faciales.</p></div></div>
+      <div class="rule"><b>03</b><div><h3>Sin huellas de rostros</h3><p class="muted">Sin colecciones de Rekognition. Las miniaturas de las caras no salen del navegador.</p></div></div>
       <div class="rule"><b>04</b><div><h3>Sin cuenta</h3><p class="muted">No pedimos nombre, correo ni teléfono.</p></div></div>
       <div class="rule"><b>05</b><div><h3>Sin metadatos</h3><p class="muted">La descarga no lleva ubicación ni datos de la cámara.</p></div></div>
       <div class="rule"><b>06</b><div><h3>AWS tampoco las usa</h3><p class="muted">Exclusión de datos de IA activa: Rekognition no guarda ni entrena con las fotos.</p></div></div>
@@ -301,8 +302,8 @@
     <h2>Demo</h2>
     <span class="url">preview-dsyk--resguardo.amplify.app</span>
     <ul class="list">
-      <li>Una foto de curso con "todas menos la profesora"</li>
-      <li>Un video corto con caras en movimiento</li>
+      <li>Una foto del curso: con doble clic, la profesora queda visible</li>
+      <li>Un video corto: cada máscara sigue a su cara</li>
       <li>Revisión y envío por WhatsApp</li>
     </ul>
   </section>
@@ -331,8 +332,8 @@
   "Las fotos de niños circulan a diario en grupos de curso y redes. Ellos no deciden, y taparlas a mano es lento, sobre todo en video.",
   "Resguardo encuentra las caras y las cubre en segundos. Tres tipos de máscara. Funciona en el celular y no guarda nada.",
   "Cinco pasos: subir, detectar con Rekognition, cubrir, revisar el resultado final y compartir.",
-  "Caso típico: la profesora quiere salir en la foto y sus estudiantes no. Con una foto de referencia, CompareFaces la reconoce y deja su cara visible.",
-  "La página está en Amplify. La API es FastAPI en Lambda, que llama a Rekognition. DynamoDB guarda solo un número por día, para poner un tope de uso y evitar abusos.",
+  "Caso típico: la profesora quiere salir en el video y sus estudiantes no. Cada cara aparece una vez en la lista, todas cubiertas. Con un doble clic en la suya, queda visible en todo el video. Con un cuadrado se eligen varias a la vez.",
+  "La página está en Amplify. La API es FastAPI en Lambda, que llama a DetectFaces de Rekognition. El seguimiento de las caras en el video se hace en el navegador. DynamoDB guarda solo un número por día, para poner un tope de uso y evitar abusos.",
   "Nuestro compromiso: nada se guarda, el video no se sube, no hay huellas faciales ni cuentas. Y activamos la exclusión de datos de IA de AWS: Amazon tampoco usa las fotos.",
   "Cubrimos los riesgos principales: abuso, archivos maliciosos, inyección de código y errores de detección.",
   "Demo en vivo.",
