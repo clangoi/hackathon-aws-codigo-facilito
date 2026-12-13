@@ -42,6 +42,9 @@
   const Tracks = window.ResguardoTracks;
   // Texts in the page's language (i18n.js). P: one form for 1, another for the rest ({n} is the number)
   const T = (s, v) => window.I18N.t(s, v);
+  // Phones and tablets: texts say "toca" instead of "clic"
+  const TOUCH = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+  const TT = (mouse, touch) => TOUCH ? touch : mouse;
   const P = (n, one, many, v) => T(n === 1 ? one : many, Object.assign({ n }, v));
   const decimal = x => (window.I18N.lang() === 'es' ? String(x).replace('.', ',') : String(x));
   // Spoken updates for screen readers. The same text twice in a row is still read: the region
@@ -226,7 +229,7 @@
     $('faceListNote').textContent = !it ? T('Sube un archivo para ver sus caras.')
       : busy ? T(it.kind === 'video' ? 'Buscando las caras del video…' : 'Buscando caras…')
       : !hs.length ? T('No encontramos caras. Si hay alguna, tócala en la imagen para cubrirla.')
-      : T('Un clic muestra la cara en la imagen; doble clic la cubre o la deja visible. Para elegir varias, mantén el clic y arrastra un cuadrado.');
+      : T(TT('Un clic muestra la cara en la imagen; doble clic la cubre o la deja visible. Para elegir varias, mantén el clic y arrastra un cuadrado.', 'Toca una cara para verla en la imagen; tócala dos veces para cubrirla o dejarla visible. Para elegir varias, arrastra un cuadrado con el dedo.'));
     const box = $('faceList');
     const key = JSON.stringify([window.I18N.lang(), it && it.id, hs.map(h => [h.fid = h.fid || ++uid, h.keep, isSel(h), thumbOf(it, h).length])]);
     if (key === facesShown) return;
@@ -435,19 +438,19 @@
   }
   function photoNote(item, n) {
     item.warn = false;
-    return n ? P(n, 'Encontramos {n} rostro. Revisa que no falte ninguno: puedes agregar más con un clic.', 'Encontramos {n} rostros. Revisa que no falte ninguno: puedes agregar más con un clic.')
-      : T('No encontramos rostros. Puedes marcarlos a mano con un clic.');
+    return n ? P(n, TT('Encontramos {n} rostro. Revisa que no falte ninguno: puedes agregar más con un clic.', 'Encontramos {n} rostro. Revisa que no falte ninguno: puedes agregar más tocando la imagen.'), TT('Encontramos {n} rostros. Revisa que no falte ninguno: puedes agregar más con un clic.', 'Encontramos {n} rostros. Revisa que no falte ninguno: puedes agregar más tocando la imagen.'))
+      : T(TT('No encontramos rostros. Puedes marcarlos a mano con un clic.', 'No encontramos rostros. Puedes marcarlos a mano tocando cada uno.'));
   }
   function videoNote(item) {
     const auto = item.tracks.filter(t => t.auto), n = item.n || 0, failed = item.failed || 0;
     item.warn = failed > 0;
-    return (!auto.length ? T('No encontramos rostros en el video. Puedes agregar una máscara fija con un clic.')
+    return (!auto.length ? T(TT('No encontramos rostros en el video. Puedes agregar una máscara fija con un clic.', 'No encontramos rostros en el video. Puedes agregar una máscara fija tocando la imagen.'))
       : P(auto.length, 'Encontramos {n} rostro en el video. Reproduce el video, o avanza de a poco con ‹ ›, para revisar que las máscaras sigan cada cara.', 'Encontramos {n} rostros en el video. Reproduce el video, o avanza de a poco con ‹ ›, para revisar que las máscaras sigan cada cara.'))
       + (failed ? T(' No pudimos analizar {f} de {n} momentos del video: revísalo con atención antes de descargar.', { f: failed, n }) : '');
   }
   const errorNote = (e, video) => e && e.daily
-    ? T(video ? 'Hoy se alcanzó el límite de detecciones automáticas del servicio. Puedes agregar máscaras fijas con un clic sobre cada rostro, o volver mañana.' : 'Hoy se alcanzó el límite de detecciones automáticas del servicio. Puedes cubrir los rostros a mano haciendo clic sobre cada uno, o volver mañana.')
-    : T(video ? 'No pudimos analizar el video. Puedes agregar máscaras fijas con un clic sobre cada rostro.' : 'No pudimos conectar con el servidor de detección. Puedes cubrir los rostros a mano haciendo clic sobre cada uno.');
+    ? T(video ? TT('Hoy se alcanzó el límite de detecciones automáticas del servicio. Puedes agregar máscaras fijas con un clic sobre cada rostro, o volver mañana.', 'Hoy se alcanzó el límite de detecciones automáticas del servicio. Puedes agregar máscaras fijas tocando cada rostro, o volver mañana.') : TT('Hoy se alcanzó el límite de detecciones automáticas del servicio. Puedes cubrir los rostros a mano haciendo clic sobre cada uno, o volver mañana.', 'Hoy se alcanzó el límite de detecciones automáticas del servicio. Puedes cubrir los rostros a mano tocando cada uno, o volver mañana.'))
+    : T(video ? TT('No pudimos analizar el video. Puedes agregar máscaras fijas con un clic sobre cada rostro.', 'No pudimos analizar el video. Puedes agregar máscaras fijas tocando cada rostro.') : TT('No pudimos conectar con el servidor de detección. Puedes cubrir los rostros a mano haciendo clic sobre cada uno.', 'No pudimos conectar con el servidor de detección. Puedes cubrir los rostros a mano tocando cada uno.'));
   // When the file on screen is ready, its note is read aloud
   const sayNote = item => { if (cur() === item && item.note) announce(T('{name}: {note}', { name: item.name, note: item.note() }), item.warn); };
 
@@ -825,7 +828,9 @@
     const hs = handlesOf(it);
     if (it.status === 'ready' || (it.status === 'error' && hs.length)) {
       const cov = hs.filter(m => !m.keep).length, vis = hs.length - cov;
-      return [P(cov, '{n} cubierto', '{n} cubiertos') + (vis ? P(vis, ' · {n} visible', ' · {n} visibles') : ''), 'ok'];
+      // Short, so it fits on the thumbnail: the same ✓ as the face list, covered out of all
+      const say = P(cov, '{n} cubierto', '{n} cubiertos') + (vis ? P(vis, ' · {n} visible', ' · {n} visibles') : '');
+      return [hs.length ? `✓ ${cov}/${hs.length}` : say, 'ok', say];
     }
     const b = BADGE[it.status];
     return b ? [T(b[0]), b[1]] : ['', ''];
@@ -857,9 +862,9 @@
         el.querySelector('.pick').onclick = () => { state.current = it.id; state.sel = null; showItem(); };
         el.querySelector('.x').onclick = () => removeItem(it.id);
       }
-      const [txt, cls] = badgeFor(it), b = el.querySelector('.badge');
+      const [txt, cls, say] = badgeFor(it), b = el.querySelector('.badge');
       b.textContent = txt; b.className = 'badge ' + cls; b.setAttribute('aria-hidden', 'true');
-      el.querySelector('.pick').setAttribute('aria-label', txt ? T('Abrir {name}: {state}', { name: it.name, state: txt }) : T('Abrir {name}', { name: it.name }));
+      el.querySelector('.pick').setAttribute('aria-label', txt ? T('Abrir {name}: {state}', { name: it.name, state: say || txt }) : T('Abrir {name}', { name: it.name }));
       el.querySelector('.x').setAttribute('aria-label', T('Quitar {name}', { name: it.name }));
       el.setAttribute('aria-current', String(it.id === state.current));
       if (thumbsEl.children[idx] !== el) thumbsEl.insertBefore(el, thumbsEl.children[idx] || null);
@@ -904,12 +909,13 @@
     } else if (isVid && it.status === 'queued' && it.duration) {
       note.className = 'note';
       note.textContent = `${T('Este video está en cola para buscar rostros.')} ${PACE_TEXT()}` + T(': este tardará unos {d}.', { d: secs(it.duration * SECONDS_PER_VIDEO_SECOND) });
-    } else { note.className = 'note' + (it && it.warn ? ' warn' : ''); note.textContent = (it && it.note && it.note()) || T('Haz clic sobre cada rostro. Arrastra una máscara para moverla.'); }
+    } else { note.className = 'note' + (it && it.warn ? ' warn' : ''); note.textContent = (it && it.note && it.note()) || T(TT('Haz clic sobre cada rostro. Arrastra una máscara para moverla.', 'Toca cada rostro. Arrastra una máscara para moverla.')); }
     // Paso 4: review. Files with something to check must be confirmed before processing.
     const ready = state.items.filter(exportable), toReview = ready.filter(needsReview).length;
     $('finish').hidden = state.items.length === 0;
     $('reviewStep').classList.toggle('locked', ready.length === 0);
     $('openReview').disabled = pending > 0 || ready.length === 0 || exporting;
+    mbarState(pending, ready.length, toReview);
     $('reviewNote').className = 'note' + (toReview ? ' warn' : '');
     $('reviewNote').textContent = pending > 0 ? T('Cuando termine la detección podrás ver cómo quedará cada archivo.')
       : toReview ? P(toReview, '{n} archivo necesita tu revisión antes de procesarlo: caras dudosas, caras visibles o videos que hay que mirar completos.', '{n} archivos necesitan tu revisión antes de procesarlos: caras dudosas, caras visibles o videos que hay que mirar completos.')
@@ -1357,6 +1363,7 @@
     (issues.length ? issues : [T('No encontramos nada que revisar. Igual puedes mirarlo antes de descargar.')])
       .forEach(t => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
     $('rvOk').hidden = !todo;
+    $('rvPrev').parentElement.hidden = rvItems.length < 2;
     $('rvPrev').disabled = rvIdx === 0;
     $('rvNext').disabled = rvIdx === rvItems.length - 1;
     $('rvBar').hidden = it.kind !== 'video';
@@ -1388,6 +1395,25 @@
   $('rvClose').onclick = () => dlg.close();
   $('rvDownload').onclick = () => { dlg.close(); $('finish').scrollIntoView({ behavior: 'smooth', block: 'start' }); processAll(); };
   $('openReview').onclick = openReview;
+
+  /* ---------- Sticky action on phones ---------- */
+  // While the review step is out of view, a bar at the bottom keeps the next step one tap away
+  var finishSeen = false, toolSeen = false;
+  function mbarState(pending, ready, toReview) {
+    const bar = $('mbar'), go = $('mbarGo');
+    const show = state.items.length > 0 && toolSeen && !finishSeen;
+    bar.hidden = !show; document.body.classList.toggle('has-mbar', show);
+    go.disabled = pending > 0 || ready === 0 || exporting;
+    go.textContent = pending > 0 ? T('Buscando caras…') : T('Revisar y descargar');
+    $('mbarTxt').textContent = pending > 0 || !ready ? ''
+      : toReview ? T('{n} por revisar', { n: toReview }) : P(ready, '{n} archivo listo', '{n} archivos listos');
+  }
+  $('mbarGo').onclick = () => { if (!$('openReview').disabled) openReview(); };
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(es => { es.forEach(e => { if (e.target.id === 'finish') finishSeen = e.isIntersecting; else toolSeen = e.isIntersecting; }); refresh(); })
+      .observe($('finish'));
+    new IntersectionObserver(es => { toolSeen = es[0].isIntersecting; refresh(); }).observe($('herramienta'));
+  }
 
   /* ---------- Reset ---------- */
   $('reset').onclick = () => {

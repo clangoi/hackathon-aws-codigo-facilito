@@ -1,7 +1,7 @@
 // Resguardo service worker: lets the page be installed and open without a connection.
 // It only stores the page's own files (HTML, JS, icons). It never stores photos, videos,
 // or answers from the detection server: those requests are not touched.
-const CACHE = 'resguardo-v3';
+const CACHE = 'resguardo-v4';
 const SHELL = ['./', 'index.html', 'privacidad.html', 'i18n.js', 'app.js', 'video-tracks.js', 'manifest.webmanifest',
   'assets/logo.webp', 'assets/logo-grande.webp', 'assets/favicon.png', 'assets/icon-192.png', 'assets/icon-512.png'];
 
