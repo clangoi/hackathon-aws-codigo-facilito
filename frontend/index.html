@@ -135,6 +135,7 @@
   .refs{display:flex;flex-wrap:wrap;gap:10px}
   .ref{position:relative;width:64px;height:64px;border-radius:50%;overflow:visible;flex:none}
   .ref img{width:64px;height:64px;border-radius:50%;object-fit:cover;border:3px solid var(--teal);display:block}
+  .ref.cover img{border-color:var(--blue)}
   .ref.bad img{border-color:var(--danger)}
   .ref .x{position:absolute;right:-4px;top:-4px;width:26px;height:26px;border-radius:50%;border:0;background:var(--blue);color:var(--white);font:700 14px/1 var(--body);display:grid;place-items:center}
   .ref-add{width:64px;height:64px;border-radius:50%;border:2px dashed var(--blue);display:grid;place-items:center;cursor:pointer;font:700 26px/1 var(--display);color:var(--blue);background:var(--paper)}
@@ -151,7 +152,21 @@
   .vbar{display:flex;align-items:center;gap:10px;margin-top:10px}
   .vplay{flex:none;width:36px;height:36px;border-radius:50%;border:0;background:var(--blue);color:var(--white);font:700 13px/1 var(--body);cursor:pointer}
   .vplay:hover{background:#00005A}
-  .vbar input[type=range]{flex:1;accent-color:var(--blue)}
+  .vbar input[type=range]{flex:1;min-width:60px;accent-color:var(--blue)}
+  .vstep,.vspeed{flex:none;height:32px;border-radius:16px;border:1px solid var(--rule);background:var(--paper);color:var(--blue);font:700 18px/1 var(--body);cursor:pointer}
+  .vstep{width:32px}
+  .vspeed{min-width:46px;padding:0 8px;font:600 12.5px/1 var(--mono)}
+  .vstep:hover,.vspeed:hover{background:var(--butter-soft)}
+  /* Confirmation before changing which faces to cover */
+  .confirm{width:min(460px,92vw);padding:0;border:0;border-radius:18px;background:var(--white);color:var(--ink);box-shadow:0 30px 80px rgba(0,0,128,.35)}
+  .confirm::backdrop{background:rgba(11,11,92,.55)}
+  .confirm-body{padding:22px 24px 8px}
+  .confirm-body .tag{display:inline-block;margin-bottom:10px}
+  .confirm-body h2{font:700 22px/1.15 var(--display);margin:0 0 10px}
+  .confirm-body p{margin:0 0 10px;font-size:15px;line-height:1.5}
+  .confirm-actions{display:flex;gap:10px;padding:14px 24px 22px}
+  .confirm-actions .btn{flex:1;padding:0 12px;cursor:pointer}
+  @media (max-width:480px){.confirm-actions{flex-direction:column-reverse}}
   /* Review dialog */
   .review{width:min(1100px,94vw);max-height:92vh;padding:0;border:0;border-radius:18px;background:var(--white);color:var(--ink);box-shadow:0 30px 80px rgba(0,0,128,.35)}
   .review[open]{display:flex;flex-direction:column}
@@ -354,9 +369,12 @@
             <div class="canvas-wrap" id="canvasWrap">
               <canvas id="canvas" aria-label="Vista previa. Haz clic sobre un rostro para cubrirlo."></canvas>
               <div class="vbar" id="vbar" hidden>
+                <button type="button" class="vstep" id="vprev" aria-label="Retroceder un momento" title="Retroceder un momento (←)">‹</button>
                 <button type="button" class="vplay" id="vplay" aria-label="Reproducir">▶</button>
+                <button type="button" class="vstep" id="vnext" aria-label="Avanzar un momento" title="Avanzar un momento (→)">›</button>
                 <input type="range" id="vseek" min="0" max="1000" value="0" aria-label="Posición del video">
                 <span class="vtime" id="vtime">0:00 / 0:00</span>
+                <button type="button" class="vspeed" id="vspeed" aria-label="Velocidad: 1×" title="Velocidad de reproducción">1×</button>
               </div>
             </div>
             <!-- Source of the video preview: hidden, its frames are drawn on the canvas with the masks -->
@@ -380,9 +398,10 @@
             <div class="seg" role="group" aria-label="Qué caras cubrir">
               <button type="button" data-cover="all" aria-pressed="true">Todas</button>
               <button type="button" data-cover="except" aria-pressed="false">Todas menos algunas</button>
+              <button type="button" data-cover="pick" aria-pressed="false">Solo algunas</button>
             </div>
             <div class="field" id="refField" hidden>
-              <div class="field-row"><span>Personas que quedarán visibles</span><output id="refCount">0</output></div>
+              <div class="field-row"><span id="refTitle">Personas que quedarán visibles</span><output id="refCount">0</output></div>
               <div class="refs" id="refs"></div>
               <input type="file" id="refFile" accept="image/*" multiple hidden>
               <p class="note" id="refNote">Sube una foto de cada persona que quiera aparecer, por ejemplo la profesora o el profesor. Que se vea su cara de frente. Las usamos solo para comparar y no se guardan.</p>
@@ -493,6 +512,18 @@
 </footer>
 
 <!-- Review before downloading: each file as it will be downloaded -->
+<dialog class="confirm" id="coverConfirm" aria-labelledby="ccTitle" aria-describedby="ccText">
+  <div class="confirm-body">
+    <span class="tag">Antes de cambiar</span>
+    <h2 id="ccTitle"></h2>
+    <p id="ccText"></p>
+    <p class="note">Las máscaras que pusiste con un clic donde no había una cara detectada no cambian.</p>
+  </div>
+  <div class="confirm-actions">
+    <button type="button" class="btn ghost" id="ccCancel">Seguir como estoy</button>
+    <button type="button" class="btn" id="ccOk">Sí, cambiar</button>
+  </div>
+</dialog>
 <dialog class="review" id="review" aria-labelledby="reviewTitle">
   <div class="rv-head">
     <h2 id="reviewTitle">Revisión antes de descargar</h2>

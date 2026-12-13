@@ -20,7 +20,8 @@
   /**
    * frames: [{ t, compared, faces: [{ x, y, r, match }] }], sorted by t (seconds).
    *   x, y: center of the face; r: mask radius; compared: references were sent with this frame.
-   * Returns [{ keys: [{ t, x, y, r }], keep }].
+   * Returns [{ keys: [{ t, x, y, r }], cmp, hits, keep }]: cmp, hits: samples where the face was
+   * compared, and matched; keep: matched in at least KEEP_RATIO of them.
    */
   function build(frames) {
     const tracks = [], open = [];
@@ -56,7 +57,7 @@
       });
       for (let i = open.length - 1; i >= 0; i--) if (k - open[i].lastK > MAX_GAP) open.splice(i, 1);
     });
-    return tracks.map(tr => ({ keys: tr.keys, keep: tr.cmp > 0 && tr.hits / tr.cmp >= KEEP_RATIO }));
+    return tracks.map(tr => ({ keys: tr.keys, cmp: tr.cmp, hits: tr.hits, keep: tr.cmp > 0 && tr.hits / tr.cmp >= KEEP_RATIO }));
   }
 
   // True when face di and track ti are each other's clear nearest: every other face is CLEAR
