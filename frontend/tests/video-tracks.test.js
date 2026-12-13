@@ -148,3 +148,32 @@ test('a fast face is linked using where it was followed after the sample', () =>
   const tracks = T.build(frames);
   assert.strictEqual(tracks.filter(tr => tr.keys.length === 3).length, 2);
 });
+
+test('the size of a mask changes gradually from frame to frame, never jumps', () => {
+  // Detector noise in the size (about ±4 %), intervals followed (with more or less disagreement) and not followed
+  const step = 0.25, sizes = [20, 21.6, 20.3, 21.8, 20, 21.5, 20.6, 21.7, 20];
+  const frames = sizes.map((r, i) => {
+    const t = i * step, x = 100 + 40 * i, d = { x, y: 100, r };
+    if (i % 4 !== 1) {
+      const err = i % 2 ? 2 : 12; // how far apart the two directions end
+      d.fwd = [{ t: t + step / 3, x: x + 13 + err, y: 100 }, { t: t + 2 * step / 3, x: x + 27 + err, y: 100 }];
+      d.bwd = [{ t: t - step / 3, x: x - 13, y: 100 }, { t: t - 2 * step / 3, x: x - 27, y: 100 }];
+    }
+    return { t, compared: false, faces: [d] };
+  });
+  const tracks = T.build(frames);
+  assert.strictEqual(tracks.length, 1);
+  const keys = tracks[0].keys;
+  let worst = 0;
+  for (let t = 0; t < 2; t += 1 / 30) {
+    const p = T.at(keys, t, step), q = T.at(keys, t + 1 / 30, step);
+    worst = Math.max(worst, Math.abs(q.r - p.r) / p.r);
+  }
+  assert.ok(worst < 0.04, `largest change in one frame at 30 fps: ${(worst * 100).toFixed(1)}%`);
+  // Continuous at every sample, and never smaller than the detected face
+  for (const k of keys) {
+    const before = T.at(keys, k.t - 1e-6, step), after = T.at(keys, k.t + 1e-6, step);
+    assert.ok(Math.abs(before.r - after.r) < 1e-3, `no jump at t=${k.t}`);
+    assert.ok(after.r >= k.r, `covers the detected face at t=${k.t}`);
+  }
+});

@@ -147,27 +147,30 @@
   }
 
   // Path of the mask from key a to key b (consecutive samples) using the followed positions:
-  // [{ t, x, y, r }] from a to b, or null when there is nothing to use or the two directions
+  // [{ t, x, y }] from a to b, or null when there is nothing to use or the two directions
   // disagree. Where both directions found the face, their positions are blended (more weight to
-  // the nearer sample); where only one did, it is used with more room.
+  // the nearer sample); where only one did, it is used as is. path.extra: room to add around
+  // the face on this stretch, for how much the two directions disagreed (or for using only one).
   function pathBetween(a, b) {
     if (a.pathTo === b) return a.path;
     let path = null;
     const F = a.fwd, B = b.bwd;
     if (F && B && F.length && F.length === B.length) {
       const bAsc = B.slice().reverse(), R = Math.max(a.r, b.r);
-      path = [{ t: a.t, x: a.x, y: a.y, r: a.r }];
+      path = [{ t: a.t, x: a.x, y: a.y }];
+      let extra = 0;
       for (let j = 0; j < F.length; j++) {
         const f = F[j], g = bAsc[j], p = f || g;
         if (!p) { path = null; break; }
-        const t = p.t, w = (t - a.t) / (b.t - a.t), rr = a.r + (b.r - a.r) * w;
+        const t = p.t, w = (t - a.t) / (b.t - a.t);
         if (f && g) {
           const dis = Math.hypot(f.x - g.x, f.y - g.y);
           if (dis > R * TRACK_AGREE) { path = null; break; }
-          path.push({ t, x: f.x * (1 - w) + g.x * w, y: f.y * (1 - w) + g.y * w, r: rr * (1 + TRACK_MARGIN) + dis * 0.5 });
-        } else path.push({ t, x: p.x, y: p.y, r: rr * (1 + TRACK_MARGIN) + R * 0.15 });
+          path.push({ t, x: f.x * (1 - w) + g.x * w, y: f.y * (1 - w) + g.y * w });
+          extra = Math.max(extra, dis * 0.5);
+        } else { path.push({ t, x: p.x, y: p.y }); extra = Math.max(extra, R * 0.15); }
       }
-      if (path) path.push({ t: b.t, x: b.x, y: b.y, r: b.r });
+      if (path) { path.push({ t: b.t, x: b.x, y: b.y }); path.extra = extra; }
     }
     a.pathTo = b; a.path = path;
     return path;
@@ -177,18 +180,43 @@
     let i = 1;
     while (i < path.length - 1 && path[i].t < t) i++;
     const p = path[i - 1], q = path[i], f = q.t > p.t ? Math.min(1, Math.max(0, (t - p.t) / (q.t - p.t))) : 0;
-    return { x: p.x + (q.x - p.x) * f, y: p.y + (q.y - p.y) * f, r: Math.max(p.r, q.r) };
+    return { x: p.x + (q.x - p.x) * f, y: p.y + (q.y - p.y) * f };
   }
   // Before the first sample or after the last one: where the face was followed to, if it was;
   // past the last followed frame the mask stays where it was last seen
   function beyond(k, side, t) {
-    const list = (k[side] || []).filter(Boolean);
-    const pts = [{ t: k.t, x: k.x, y: k.y }, ...list];
-    if (pts.length < 2) return { x: k.x, y: k.y, r: k.r };
+    const pts = [{ t: k.t, x: k.x, y: k.y }, ...(k[side] || []).filter(Boolean)];
+    if (pts.length < 2) return { x: k.x, y: k.y };
     pts.sort((p, q) => p.t - q.t);
-    const tt = Math.min(Math.max(t, pts[0].t), pts[pts.length - 1].t);
-    const p = along(pts.map(q => ({ ...q, r: k.r })), tt);
-    return { x: p.x, y: p.y, r: k.r * (1 + TRACK_MARGIN) };
+    return along(pts, Math.min(Math.max(t, pts[0].t), pts[pts.length - 1].t));
+  }
+
+  /* ---------- Mask size ----------
+     The size must change gradually from frame to frame, never jump. It is
+       detected size, going in a straight line from one sample to the next, plus TRACK_MARGIN
+       + room, also going in a straight line from one sample to the next.
+     Each stretch between two samples needs some room (how unsure the path is there); at each
+     sample the room is the larger of what the stretches on both sides need, so on every stretch
+     the mask has at least the room that stretch needs, and both parts are continuous. */
+  // Room the stretch from key a to key b needs
+  function roomBetween(a, b, step) {
+    if (a.roomTo === b) return a.room;
+    const path = b.t - a.t <= step * 1.5 ? pathBetween(a, b) : null;
+    let room;
+    if (path) room = path.extra;
+    else {
+      // Straight line: room for the distance travelled and, if the face was missed in some
+      // samples, for how it may have moved meanwhile (as large as the larger size of the two)
+      const moved = Math.hypot(b.x - a.x, b.y - a.y), R = Math.max(a.r, b.r);
+      const missed = Math.max(0, Math.round((b.t - a.t) / step) - 1);
+      room = Math.max(0, R * (1 + 0.075 * missed) + moved * 0.25 - Math.min(a.r, b.r) * (1 + TRACK_MARGIN));
+    }
+    a.roomTo = b; a.room = room;
+    return room;
+  }
+  function roomAt(keys, i, step) {
+    return Math.max(i > 0 ? roomBetween(keys[i - 1], keys[i], step) : 0,
+      i < keys.length - 1 ? roomBetween(keys[i], keys[i + 1], step) : 0);
   }
 
   /**
@@ -196,25 +224,22 @@
    * step: seconds between samples. Each end of the track is held for one more step, because
    * the face may have appeared (or left) at any moment between two samples; if the face was
    * followed there, the mask follows it. Between consecutive samples the mask follows the face
-   * when it could be followed, with a size that goes from one detected size to the other.
-   * Otherwise it moves in a straight line, keeps the larger size of the two and grows with the
-   * distance travelled, to cover the face even if it did not move in a straight line.
+   * when it could be followed; otherwise it moves in a straight line. The size goes gradually
+   * from one sample to the next (see "Mask size").
    */
   function at(keys, t, step) {
     const n = keys.length;
     if (!n || t < keys[0].t - step || t > keys[n - 1].t + step) return null;
-    if (t <= keys[0].t) return beyond(keys[0], 'bwd', t);
-    if (t >= keys[n - 1].t) return beyond(keys[n - 1], 'fwd', t);
+    const size = i => keys[i].r * (1 + TRACK_MARGIN) + roomAt(keys, i, step);
+    if (t <= keys[0].t) return { ...beyond(keys[0], 'bwd', t), r: size(0) };
+    if (t >= keys[n - 1].t) return { ...beyond(keys[n - 1], 'fwd', t), r: size(n - 1) };
     let lo = 0, hi = n - 1; // binary search: keys[lo].t <= t < keys[hi].t
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (keys[mid].t <= t) lo = mid; else hi = mid; }
     const a = keys[lo], b = keys[hi], f = (t - a.t) / (b.t - a.t);
+    const r = size(lo) + (size(hi) - size(lo)) * f;
     const path = b.t - a.t <= step * 1.5 ? pathBetween(a, b) : null;
-    if (path) return along(path, t);
-    // Between samples: the larger of the two sizes, plus room for the distance travelled and, if
-    // the face was missed in some samples, for how it may have moved meanwhile
-    const moved = Math.hypot(b.x - a.x, b.y - a.y), R = Math.max(a.r, b.r);
-    const missed = Math.max(0, Math.round((b.t - a.t) / step) - 1);
-    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, r: R * (1 + 0.075 * missed) + moved * 0.25 };
+    if (path) return { ...along(path, t), r };
+    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, r };
   }
 
   const api = { build, at, follow, MAX_GAP, KEEP_RATIO };
