@@ -45,6 +45,7 @@ Resguardo es una página web (instalable como app) que **encuentra las caras con
 - **Revisión obligatoria** con vista previa antes de descargar. Las caras dudosas se confirman a mano.
 - **Descarga en .zip** o envío directo con la hoja de compartir del teléfono.
 - **Sin metadatos:** la descarga no lleva ubicación GPS, fecha ni modelo de cámara.
+- **En español e inglés**, y se puede usar solo con teclado o con lector de pantalla ([detalle](#accesibilidad-e-idiomas)).
 
 ### Para quién
 
@@ -150,6 +151,26 @@ Ventajas técnicas:
 
 ---
 
+## Accesibilidad e idiomas
+
+La herramienta tiene que servir a cualquier persona que publique fotos de menores, no solo a quien usa el mouse.
+
+- **Español e inglés:** botón English/Español en el encabezado. Cambia toda la página, los mensajes de la app y la política de privacidad. La primera vez se usa el idioma del navegador y la elección queda guardada en ese navegador.
+- **Lector de pantalla:** la página anuncia en voz alta (`aria-live`) cuando se agregan archivos, termina la detección, cambia una cara y se procesa el resultado. Cada cara de la lista dice su posición y si está cubierta o visible.
+- **Solo con teclado:**
+
+  | Dónde | Tecla | Qué hace |
+  |---|---|---|
+  | Lista de caras | Enter o Espacio | Cubre la cara o la deja visible |
+  | Imagen | Enter | Agrega una máscara |
+  | Imagen | Flechas | Mueven la máscara seleccionada |
+  | Imagen | + y − | Agrandan o achican la máscara |
+  | Imagen | Supr | Quita la máscara |
+  | Cualquiera | Esc | Quita la selección |
+
+- **Navegación:** enlace "Saltar a la herramienta" al inicio, foco visible en todos los controles y etiquetas accesibles en la selección de archivos.
+- **Menos movimiento:** las animaciones solo se muestran si el sistema no pide reducir el movimiento (`prefers-reduced-motion`).
+
 ## Privacidad y seguridad
 
 | Compromiso | Cómo se cumple |
@@ -228,6 +249,7 @@ aws amplifygen3 deploy --prebuilt
 │   ├── index.html             Interfaz
 │   ├── app.js                 Carga de archivos, máscaras, revisión, descarga
 │   ├── video-tracks.js        Seguimiento de caras entre cuadros de video
+│   ├── i18n.js                Textos en español e inglés
 │   ├── sw.js, manifest.webmanifest   Instalable como app (PWA)
 │   ├── privacidad.html        Política de privacidad
 │   └── tests/                 Tests del seguimiento de caras (node --test)
@@ -245,7 +267,7 @@ aws amplifygen3 deploy --prebuilt
 - **Más control de uso:** subir la cuota de concurrencia de Lambda para fijar un máximo de llamadas simultáneas.
 - **Versión de producción:** dominio definitivo y más capacidad para atender colegios completos.
 - **Pilotos con colegios:** probar con cursos reales y medir cuántas fotos se protegen antes de publicarse.
-- **Más idiomas y accesibilidad:** inglés y portugués, y uso completo con lector de pantalla.
+- **Más idiomas y pruebas de accesibilidad:** portugués, y pruebas con personas que usan lector de pantalla.
 
 ## Equipo
 
