@@ -17,6 +17,14 @@ python3 -m venv .venv
 
 Después abre `frontend/index.html`: la página ya llama a `http://localhost:8000`.
 
+Para usar un perfil específico de `~/.aws`, por ejemplo uno creado con `aws login`:
+
+```bash
+AWS_PROFILE=rekognition-dev AWS_REGION=us-east-2 .venv/bin/uvicorn app.main:app --reload --port 8000
+```
+
+Los perfiles de `aws login` necesitan `boto3[crt]`, que ya está en `requirements.txt`. Sin ese paquete, boto3 falla con `MissingDependencyException`.
+
 ### Variables de entorno
 
 | Variable | Por defecto | Para qué |

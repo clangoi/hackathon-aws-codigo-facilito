@@ -1,5 +1,5 @@
 fastapi>=0.115
 uvicorn[standard]>=0.30
 python-multipart>=0.0.9
-boto3>=1.35
+boto3[crt]>=1.35
 pillow>=10.4
