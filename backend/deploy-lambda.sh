@@ -8,13 +8,13 @@
 #   - IAM role "resguardo-api-role": CloudWatch logs + rekognition:DetectFaces/CompareFaces only.
 #   - Lambda function "resguardo-api" (Python 3.12), with no reserved concurrency by default.
 #   - A public Function URL (no sign-in), with CORS handled by the FastAPI app.
-#   - DynamoDB table "resguardo-stats" (on demand): the impact counter and a daily count of
-#     Rekognition calls (DAILY_LIMIT). Only numbers: no images, no IPs.
+#   - DynamoDB table "resguardo-stats" (on demand): a daily count of Rekognition calls
+#     (DAILY_LIMIT). Only numbers: no images, no IPs.
 set -euo pipefail
 
 FUNCTION="${FUNCTION:-resguardo-api}"
 ROLE="${ROLE:-resguardo-api-role}"
-STATS_TABLE="${STATS_TABLE:-resguardo-stats}"   # impact counter + daily count of Rekognition calls
+STATS_TABLE="${STATS_TABLE:-resguardo-stats}"   # daily count of Rekognition calls
 DAILY_LIMIT="${DAILY_LIMIT:-20000}"              # max Rekognition calls per day (bounds the cost of abuse)
 REGION="${AWS_REGION:?Set AWS_REGION, e.g. us-east-2}"
 ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-http://localhost:8765,http://127.0.0.1:8765}"
@@ -40,7 +40,7 @@ aws_ iam attach-role-policy --role-name "$ROLE" --policy-arn arn:aws:iam::aws:po
 aws_ iam put-role-policy --role-name "$ROLE" --policy-name rekognition-faces --policy-document \
   '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["rekognition:DetectFaces","rekognition:CompareFaces"],"Resource":"*"}]}'
 
-# ---------- Impact counter table ----------
+# ---------- Daily limit table ----------
 if ! aws_ dynamodb describe-table --table-name "$STATS_TABLE" >/dev/null 2>&1; then
   echo "→ Creating DynamoDB table $STATS_TABLE"
   aws_ dynamodb create-table --table-name "$STATS_TABLE" --billing-mode PAY_PER_REQUEST \
@@ -51,7 +51,7 @@ fi
 aws_ dynamodb update-time-to-live --table-name "$STATS_TABLE" --time-to-live-specification Enabled=true,AttributeName=ttl >/dev/null 2>&1 || true
 TABLE_ARN=$(aws_ dynamodb describe-table --table-name "$STATS_TABLE" --query Table.TableArn --output text)
 aws_ iam put-role-policy --role-name "$ROLE" --policy-name stats-counter --policy-document \
-  "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":[\"dynamodb:GetItem\",\"dynamodb:UpdateItem\"],\"Resource\":\"$TABLE_ARN\"}]}"
+  "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":[\"dynamodb:UpdateItem\"],\"Resource\":\"$TABLE_ARN\"}]}"
 
 # ---------- Package (Linux x86_64 wheels, Python 3.12; Lambda runs Amazon Linux 2023, glibc 2.34) ----------
 echo "→ Building package"

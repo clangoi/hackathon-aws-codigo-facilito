@@ -13,7 +13,7 @@ from functools import lru_cache
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
-from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
@@ -90,29 +90,13 @@ def health():
     return {"ok": True}
 
 
-# ---------- Impact counter ----------
-# Only one number is stored: how many files were protected in total. Nothing about the files,
-# their content or who protected them. Without STATS_TABLE the counter is off.
+# Table that holds the daily count of Rekognition calls. Without STATS_TABLE there is no daily limit.
 STATS_TABLE = os.getenv("STATS_TABLE")
-STATS_KEY = {"pk": {"S": "protected"}}
-MAX_COUNT_PER_CALL = 50  # same as the page's file limit
 
 
 @lru_cache
 def dynamodb():
     return boto3.client("dynamodb", region_name=os.getenv("AWS_REGION", "us-east-1"))
-
-
-@app.get("/stats")
-async def stats():
-    if not STATS_TABLE:
-        return {"protected": None}
-    try:
-        item = (await run_in_threadpool(dynamodb().get_item, TableName=STATS_TABLE, Key=STATS_KEY)).get("Item")
-    except (ClientError, BotoCoreError) as exc:
-        log.warning("stats read failed: %s", exc.response["Error"]["Code"] if isinstance(exc, ClientError) else type(exc).__name__)
-        return {"protected": None}
-    return {"protected": int(item["n"]["N"]) if item else 0}
 
 
 # ---------- Daily limit of Rekognition calls ----------
@@ -142,20 +126,6 @@ def spend_daily_budget(calls: int) -> bool:
     except BotoCoreError as exc:
         log.warning("daily budget check failed: %s", type(exc).__name__)
     return True
-
-
-@app.post("/stats/protected", status_code=204)
-async def add_protected(count: int = Body(..., embed=True, ge=1, le=MAX_COUNT_PER_CALL)):
-    if not STATS_TABLE:
-        return None
-    try:
-        await run_in_threadpool(
-            dynamodb().update_item, TableName=STATS_TABLE, Key=STATS_KEY,
-            UpdateExpression="ADD n :k", ExpressionAttributeValues={":k": {"N": str(count)}},
-        )
-    except (ClientError, BotoCoreError) as exc:  # the counter must never break the page
-        log.warning("stats update failed: %s", exc.response["Error"]["Code"] if isinstance(exc, ClientError) else type(exc).__name__)
-    return None
 
 
 @app.post("/detect-faces")

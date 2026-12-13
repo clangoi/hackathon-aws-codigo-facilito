@@ -773,9 +773,6 @@
   }
 
   let exporting = false;
-  function reportProtected(n) {
-    fetch(API_URL + '/stats/protected', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ count: Math.min(n, MAX_FILES) }), keepalive: true }).catch(() => {});
-  }
   // Creates the protected files in the browser, one by one, showing progress on btn
   async function prepareFiles(items, btn) {
     const names = baseNames(items), files = []; let silent = false;
@@ -800,7 +797,7 @@
   async function shareNow(list) {
     try {
       await navigator.share({ files: list, title: 'Archivos protegidos con Resguardo' });
-      pendingShare = null; reportProtected(list.length);
+      pendingShare = null;
     } catch (e) {
       if (e.name === 'NotAllowedError') { pendingShare = list; return; }
       pendingShare = null;
@@ -826,7 +823,6 @@
           for (const f of files) data.push({ name: f.name, data: new Uint8Array(await f.blob.arrayBuffer()) });
           save(makeZip(data), 'archivos-protegidos.zip');
         }
-        reportProtected(files.length);
         flash = '';
       }
       if (silent) flash = 'El navegador no permitió copiar el sonido: algún video quedó sin audio.';
@@ -966,13 +962,6 @@
   };
 
   refresh();
-
-  // Impact counter: shows the total on the landing. Only a number is stored, nothing about the files.
-  fetch(API_URL + '/stats').then(r => (r.ok ? r.json() : null)).then(d => {
-    if (!d || typeof d.protected !== 'number' || d.protected < 1) return;
-    $('impactNum').textContent = d.protected.toLocaleString('es');
-    $('impact').hidden = false;
-  }).catch(() => {});
 
   // Installable app (PWA): the service worker only keeps the page's own files, never media
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || LOCAL)) {

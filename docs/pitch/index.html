@@ -258,11 +258,11 @@
       <div class="arrow" aria-hidden="true"></div>
       <div class="stack">
         <div class="node"><span class="svc">Amazon Rekognition</span><h3>DetectFaces y CompareFaces</h3></div>
-        <div class="node"><span class="svc">Amazon DynamoDB</span><h3>Solo dos números</h3></div>
+        <div class="node"><span class="svc">Amazon DynamoDB</span><h3>Tope diario de uso</h3></div>
       </div>
     </div>
     <div class="under">
-      <div><b>IAM mínimo</b>El rol de Lambda solo puede detectar caras, compararlas y escribir sus contadores.</div>
+      <div><b>IAM mínimo</b>El rol de Lambda solo puede detectar caras, compararlas y llevar el tope diario.</div>
       <div><b>CloudWatch</b>Registros de errores por 14 días, sin imágenes.</div>
       <div><b>Sin S3</b>Ningún archivo se sube a un bucket ni queda en disco.</div>
     </div>
@@ -332,7 +332,7 @@
   "Resguardo encuentra las caras y las cubre en segundos. Tres tipos de máscara. Funciona en el celular y no guarda nada.",
   "Cinco pasos: subir, detectar con Rekognition, cubrir, revisar el resultado final y compartir.",
   "Caso típico: la profesora quiere salir en la foto y sus estudiantes no. Con una foto de referencia, CompareFaces la reconoce y deja su cara visible.",
-  "La página está en Amplify. La API es FastAPI en Lambda, que llama a Rekognition. DynamoDB guarda solo dos números: el contador de impacto y el conteo diario.",
+  "La página está en Amplify. La API es FastAPI en Lambda, que llama a Rekognition. DynamoDB guarda solo un número por día, para poner un tope de uso y evitar abusos.",
   "Nuestro compromiso: nada se guarda, el video no se sube, no hay huellas faciales ni cuentas.",
   "Cubrimos los riesgos principales: abuso, archivos maliciosos, inyección de código y errores de detección.",
   "Demo en vivo.",
