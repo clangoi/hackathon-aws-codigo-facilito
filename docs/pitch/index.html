@@ -116,6 +116,8 @@
   .cmp-foot{margin-top:22px;font:700 32px/1.25 var(--display);color:var(--navy)}
   .src{margin-top:10px;font-size:20px;color:var(--muted)}
   /* La app */
+  .solution .split{grid-template-columns:.8fr 1.2fr;gap:64px}
+  .shot.sol img{width:100%}
   .shots{display:grid;grid-template-columns:1040px 330px;gap:56px;flex:1;align-items:start;justify-content:center}
   .shot{display:flex;flex-direction:column;gap:12px;margin:0}
   .shot img{display:block;width:100%;height:auto;border-radius:18px;border:3px solid var(--navy);box-shadow:0 18px 36px rgba(0,0,128,.16);background:#fff}
@@ -272,7 +274,7 @@
     <p class="closing">Una foto publicada no se puede recuperar.</p>
   </section>
 
-  <section data-label="Nuestra solución">
+  <section data-label="Nuestra solución" class="solution">
     <span class="label">02 · La solución</span>
     <h2>Nuestra solución</h2>
     <div class="split">
@@ -286,11 +288,7 @@
           <li>En español e inglés, con teclado y lector de pantalla</li>
         </ul>
       </div>
-      <div class="masks">
-        <div class="mask"><div class="face blur"><i></i><i></i><b></b></div><span class="name">Difuminado</span></div>
-        <div class="mask"><div class="pix"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><span class="name">Pixelado</span></div>
-        <div class="mask"><div class="badge"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="35" cy="40" r="7" fill="#0B0B5C"/><circle cx="65" cy="40" r="7" fill="#0B0B5C"/><path d="M28 60 Q50 82 72 60" stroke="#0B0B5C" stroke-width="7" fill="none" stroke-linecap="round"/></svg></div><span class="name">Sticker</span></div>
-      </div>
+      <figure class="shot sol"><img src="assets/app/herramienta.webp" width="1600" height="904" alt="Captura de la herramienta de Resguardo: zona para subir fotos o videos con los botones Elegir archivos, Tomar foto y Grabar video, y a la derecha el tipo de máscara (difuminado, pixelado o sticker) y la lista de caras."><figcaption>La herramienta: sube, elige la máscara y decide qué caras cubrir</figcaption></figure>
     </div>
   </section>
 
