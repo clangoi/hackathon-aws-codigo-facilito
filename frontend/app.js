@@ -485,16 +485,21 @@
   /* ---------- Videos: sample frames, detect faces in them, follow each face ---------- */
   function seekTo(v, t) {
     return new Promise(res => {
-      let done = false;
+      let done = false, seeked = false, framed = false, meta = null;
       // Resolves with the time of the frame really shown, when the browser tells it
-      const fin = (_, meta) => { if (done) return; done = true; v.removeEventListener('seeked', onSeek); res(meta ? meta.mediaTime : v.currentTime); };
-      // After "seeked", wait until the new frame is really decoded (or a short timeout)
-      const onSeek = () => { if (v.requestVideoFrameCallback) { v.requestVideoFrameCallback(fin); setTimeout(fin, 300); } else fin(); };
+      const fin = () => { if (done) return; done = true; v.removeEventListener('seeked', onSeek); res(meta ? meta.mediaTime : v.currentTime); };
+      const check = () => { if (seeked && framed) fin(); };
+      // The new frame can be shown before "seeked" arrives: the frame callback is asked for before
+      // seeking, so it is not missed. If the frame does not change, "seeked" plus a moment is enough.
+      const onSeek = () => { seeked = true; check(); if (!done) setTimeout(fin, 120); };
+      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback((_, m) => { framed = true; meta = m; check(); });
+      else framed = true;
       v.addEventListener('seeked', onSeek);
       setTimeout(fin, 5000);
-      if (Math.abs(v.currentTime - t) < 1e-3 && v.readyState >= 2) onSeek(); else v.currentTime = t;
+      if (Math.abs(v.currentTime - t) < 1e-3 && v.readyState >= 2) fin(); else v.currentTime = t;
     });
   }
+
   // One job at a time per video: they share the same hidden <video> to seek in
   async function oneAtATime(item, fn) {
     const prev = item.running; let release;
@@ -503,10 +508,70 @@
   }
   const analyzeVideo = item => oneAtATime(item, analyzeVideoNow);
   const matchVideo = item => oneAtATime(item, matchVideoNow);
+  /* Following faces between samples (Tracks.follow in video-tracks.js): small grey copies of each
+     sample and of SUB frames between each two samples. They never leave the browser and are
+     dropped as soon as the faces of both samples around them are back and have been followed. */
+  const TRACK_W = 320, SUB = 2;
+  function makeFollower(item) {
+    const gw = Math.min(TRACK_W, item.w), k = gw / item.w, gh = Math.max(1, Math.round(item.h * k));
+    const c = document.createElement('canvas'); c.width = gw; c.height = gh;
+    const cx = c.getContext('2d', { willReadFrequently: true });
+    const G = new Map(), F = new Map(), done = new Set();
+    const grab = v => {
+      cx.drawImage(v, 0, 0, gw, gh);
+      const px = cx.getImageData(0, 0, gw, gh).data, d = new Uint8Array(gw * gh);
+      for (let i = 0, j = 0; i < d.length; i++, j += 4) d[i] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;
+      return { w: gw, h: gh, d };
+    };
+    // Where face d (full-size coordinates) goes in the frames `subs`, compared with frame g0.
+    // The square compared is the inner part of the face; tiny faces are not followed.
+    function path(g0, d, subs) {
+      const half = (d.r / 1.25) * 0.75 * k;
+      if (half < 3) return null;
+      const out = []; let px = d.x * k, py = d.y * k, lost = false;
+      for (const s of subs) {
+        const res = lost ? null : Tracks.follow(g0, d.x * k, d.y * k, half, s.g, px, py, Math.max(4, half * 2.5));
+        if (!res) { lost = true; out.push(null); continue; }
+        px = res.x; py = res.y; out.push({ t: s.t, x: px / k, y: py / k });
+      }
+      return out;
+    }
+    // Interval i (from sample i to sample i + 1): follow the faces of both ends through it
+    function settle(i) {
+      const a = G.get(i), b = G.get(i + 1), fa = F.get(i), fb = F.get(i + 1);
+      if (done.has(i) || !a || !b || !a.subs || !fa || !fb) return;
+      fa.faces.forEach(d => { d.fwd = path(a.main, d, a.subs); });
+      fb.faces.forEach(d => { d.bwd = path(b.main, d, a.subs.slice().reverse()); });
+      done.add(i); a.subs = [];
+      if (i === 0 || done.has(i - 1)) G.delete(i);
+      if (done.has(i + 1)) G.delete(i + 1);
+    }
+    return {
+      // After sending sample i (time t): keep its grey copy and the frames up to the next sample
+      async capture(v, i, t, step, end) {
+        const rec = { main: grab(v), subs: null };
+        G.set(i, rec);
+        const subs = [];
+        for (let j = 1; j <= SUB; j++) {
+          const target = t + j * step / (SUB + 1);
+          if (target >= end) break;
+          const shown = await seekTo(v, target);
+          subs.push({ t: Number.isFinite(shown) && shown > t + 1e-3 && shown < t + step ? shown : target, g: grab(v) });
+        }
+        rec.subs = subs;
+        settle(i - 1); settle(i);
+      },
+      // The faces of sample i are back
+      result(i, frame) { F.set(i, frame); settle(i - 1); settle(i); },
+      clear() { G.clear(); F.clear(); },
+    };
+  }
+
   // Sends the frames at the samples `indices` (refsAt(i): people sent with sample i).
+  // follow: also follow the faces between samples (only when analysing the whole video).
   // Returns { frames: [{ i, t, compared, faces }] (faces [] when it failed), failed, daily }.
-  async function sendSamples(item, indices, refsAt, stale) {
-    const v = item.av, step = item.step;
+  async function sendSamples(item, indices, refsAt, stale, follow = false) {
+    const v = item.av, step = item.step, fol = follow ? makeFollower(item) : null, end = Math.max(0, item.duration - 0.05);
     if (v.readyState < 2) await once(v, 'loadeddata');
     const c = document.createElement('canvas'); c.width = item.w; c.height = item.h;
     const cx = c.getContext('2d');
@@ -524,15 +589,19 @@
       const refs = refsAt(i);
       const p = postDetect(blob, refs)
         .then(({ faces = [], references_without_face = [] }) => {
-          frames.push({ i, t, compared: refs.length > 0, faces: faces.map(b => toBox(b, 1.25)) });
+          const f = { i, t, compared: refs.length > 0, faces: faces.map(b => toBox(b, 1.25)) };
+          frames.push(f); if (fol) fol.result(i, f);
           if (refs.length) { used.add(refs); references_without_face.forEach(j => noFace.add(j)); }
         })
-        .catch(e => { failed++; if (e && e.daily) daily = true; frames.push({ i, t, compared: false, faces: [] }); })
+        .catch(e => { failed++; if (e && e.daily) daily = true; const f = { i, t, compared: false, faces: [] }; frames.push(f); if (fol) fol.result(i, f); })
         .finally(() => { inflight.delete(p); done++; if (!stale()) { item.done = done; item.progress = done / indices.length; refresh(); } });
       inflight.add(p);
+      // While the detector works, the browser follows: it looks at the frames up to the next sample
+      if (fol) await fol.capture(v, i, t, step, end);
       if (inflight.size >= DETECT_CONCURRENCY) await Promise.race(inflight);
     }
     await Promise.all(inflight);
+    if (fol) fol.clear();
     if (stale()) return null;
     if (failed === indices.length) { const e = new Error('no frame analyzed'); e.daily = daily; throw e; }
     used.forEach(refs => markRefs(refs, noFace));
@@ -549,7 +618,7 @@
       item.n = n; item.step = item.duration / n;
       const refs = people(item).slice();
       // Comparing with the references in every frame would multiply the cost: every 1.5 s is enough
-      const res = await sendSamples(item, [...Array(n).keys()], i => (refs.length && i % REF_EVERY === 0 ? refs : []), stale);
+      const res = await sendSamples(item, [...Array(n).keys()], i => (refs.length && i % REF_EVERY === 0 ? refs : []), stale, true);
       if (!res) return;
       item.failed = res.failed;
       // Analysing again rebuilds the tracks; a face the user decided by hand keeps that choice

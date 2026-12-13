@@ -87,3 +87,64 @@ test('between samples the mask keeps the larger size', () => {
   const p = T.at(T.build(frames)[0].keys, 0.9, 1);
   assert.ok(p.r >= 30);
 });
+
+// Grey frame with a textured square (a stand-in for a face) centred at (cx, cy)
+function frameWith(cx, cy, w = 160, h = 120, side = 24) {
+  const d = new Uint8Array(w * h).fill(90);
+  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  // Blocks of 3x3 pixels: smoother than noise, like a small picture of a face
+  const cells = Math.ceil(side / 3), tex = Array.from({ length: cells * cells }, () => 40 + Math.floor(rnd() * 180));
+  for (let v = 0; v < side; v++) for (let u = 0; u < side; u++) {
+    const X = Math.round(cx - side / 2) + u, Y = Math.round(cy - side / 2) + v;
+    if (X >= 0 && Y >= 0 && X < w && Y < h) d[Y * w + X] = tex[Math.floor(v / 3) * cells + Math.floor(u / 3)];
+  }
+  return { w, h, d };
+}
+
+test('follow finds where the patch moved', () => {
+  const g0 = frameWith(60, 60), g1 = frameWith(67, 56);
+  const r = T.follow(g0, 60, 60, 9, g1, 60, 60, 12);
+  assert.ok(r, 'found');
+  assert.ok(Math.abs(r.x - 67) <= 1 && Math.abs(r.y - 56) <= 1, `at ${r.x},${r.y}`);
+});
+
+test('follow gives up on a flat area', () => {
+  const flat = { w: 80, h: 80, d: new Uint8Array(6400).fill(100) };
+  assert.strictEqual(T.follow(flat, 40, 40, 8, flat, 40, 40, 6), null);
+});
+
+test('between samples the mask follows the tracked path, sized from one detection to the other', () => {
+  // The face goes right and comes back between t=0 and t=1 (not a straight line)
+  const d0 = { x: 100, y: 100, r: 20, fwd: [{ t: 1 / 3, x: 130, y: 100 }, { t: 2 / 3, x: 130, y: 100 }] };
+  const d1 = { x: 100, y: 100, r: 30, bwd: [{ t: 2 / 3, x: 132, y: 100 }, { t: 1 / 3, x: 128, y: 100 }] };
+  const tracks = T.build([{ t: 0, compared: false, faces: [d0] }, { t: 1, compared: false, faces: [d1] }]);
+  assert.strictEqual(tracks.length, 1);
+  const p = T.at(tracks[0].keys, 0.5, 1);
+  assert.ok(p.x > 125, `follows the detour (x=${p.x})`);
+  assert.ok(p.r > 24 && p.r < 30, `size between both detections (r=${p.r})`);
+});
+
+test('when the two directions disagree, the straight line with extra room is used', () => {
+  const d0 = { x: 100, y: 100, r: 20, fwd: [{ t: 0.5, x: 160, y: 100 }] };
+  const d1 = { x: 100, y: 100, r: 20, bwd: [{ t: 0.5, x: 40, y: 100 }] };
+  const tracks = T.build([{ t: 0, compared: false, faces: [d0] }, { t: 1, compared: false, faces: [d1] }]);
+  const p = T.at(tracks[0].keys, 0.5, 1);
+  assert.strictEqual(p.x, 100);
+  assert.ok(p.r >= 20);
+});
+
+test('after the last sample the mask follows the face where it was followed', () => {
+  const d = { x: 100, y: 100, r: 20, fwd: [{ t: 5.3, x: 110, y: 100 }, { t: 5.6, x: 120, y: 100 }] };
+  const tracks = T.build([{ t: 5, compared: false, faces: [d] }]);
+  assert.ok(Math.abs(T.at(tracks[0].keys, 5.6, 1).x - 120) < 1e-9);
+  assert.ok(Math.abs(T.at(tracks[0].keys, 5.9, 1).x - 120) < 1e-9); // held where last seen
+  assert.strictEqual(T.at(tracks[0].keys, 6.5, 1), null);
+});
+
+test('a fast face is linked using where it was followed after the sample', () => {
+  // 90 px per sample with r = 20 is too far for a plain link, but the face was followed going there
+  const frames = [0, 1, 2].map(t => ({ t, compared: false, faces: [{ x: 100 + 90 * t, y: 100, r: 20, fwd: [{ t: t + 0.5, x: 145 + 90 * t, y: 100 }] }, face(100 + 90 * t, 300)] }));
+  frames[1].faces[1] = face(100, 300); frames[2].faces[1] = face(100, 300); frames[0].faces[1] = face(100, 300);
+  const tracks = T.build(frames);
+  assert.strictEqual(tracks.filter(tr => tr.keys.length === 3).length, 2);
+});
