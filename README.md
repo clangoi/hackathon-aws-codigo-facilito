@@ -267,7 +267,6 @@ aws amplifygen3 deploy --prebuilt
 - **Más control de uso:** subir la cuota de concurrencia de Lambda para fijar un máximo de llamadas simultáneas.
 - **Versión de producción:** dominio definitivo y más capacidad para atender colegios completos.
 - **Pilotos con colegios:** probar con cursos reales y medir cuántas fotos se protegen antes de publicarse.
-- **Más idiomas y pruebas de accesibilidad:** portugués, y pruebas con personas que usan lector de pantalla.
 
 ## Equipo
 
