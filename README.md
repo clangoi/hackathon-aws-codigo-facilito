@@ -243,6 +243,51 @@ Más detalles en la [política de privacidad](frontend/privacidad.html) y en el 
 
 ---
 
+## Escalamiento: rendimiento, costos y frenos
+
+### Rendimiento actual
+
+Medido en producción el 13 de diciembre de 2026, con métricas de CloudWatch y los registros de la Lambda de los últimos 14 días:
+
+| Métrica | Valor |
+|---|---|
+| Llamadas a la API | 2.861, con 0 errores y 0 rechazos por límite de Lambda |
+| Duración de la Lambda (p50 / p90 / p99) | 457 ms / 856 ms / 1,56 s (promedio 528 ms, máximo 4,5 s) |
+| Arranques en frío | 49 (1,7 %), de ~1,3 s cada uno |
+| Memoria usada | 142 MB en promedio y 174 MB como máximo, de 1024 MB asignados |
+| Ejecuciones simultáneas | máximo 6, de 10 disponibles en la cuenta |
+| `/health` por CloudFront, desde el equipo de desarrollo | ~0,45 s en caliente y 2,3 s con arranque en frío |
+
+### Costo al crecer
+
+Una foto es una llamada a DetectFaces; un video de 1 minuto son hasta 240 (4 cuadros por segundo). Estimación con los precios oficiales de us-east-2 (API de precios de AWS, diciembre de 2026), sin capa gratuita, con la duración facturada medida (551 ms a 1 GB) y ~300 KB por petición:
+
+| Llamadas al mes | Equivale a | Rekognition | Lambda | CloudFront | WAF | DynamoDB | **Total/mes** |
+|---|---|---|---|---|---|---|---|
+| 10 mil | 10 mil fotos o 40 videos | $10 | $0,09 | $0,07 | $6,01 | $0,01 | **$16** |
+| 100 mil | ~400 videos de 1 min | $100 | $0,94 | $0,70 | $6,06 | $0,06 | **$108** |
+| 1 millón | ~4.000 videos de 1 min | $1.000 | $9,38 | $7,00 | $6,60 | $0,62 | **$1.024** |
+| 10 millones | ~40.000 videos de 1 min | $7.200 | $93,83 | $70,00 | $12,00 | $6,25 | **$7.384** |
+
+- **Rekognition es ~98 % del costo** desde las 100 mil llamadas: una foto cuesta ~US$0,001 y un video de 1 minuto ~US$0,25. Su precio baja por volumen (US$0,0008 desde 1 millón de imágenes al mes y US$0,0006 desde 5 millones).
+- **El resto escala casi sin costo:** Lambda, CloudFront y DynamoDB se cobran por uso y no hay servidores encendidos. El WAF suma US$6 fijos al mes. Amplify cobra US$0,15 por GB servido de la página.
+- **Precios usados:** DetectFaces US$0,001 por imagen (primer millón); Lambda US$0,20 por millón de peticiones y US$0,0000166667 por GB-s; DynamoDB US$0,625 por millón de escrituras; WAF US$5 por ACL, US$1 por regla y US$0,60 por millón de peticiones; CloudFront US$0,01 por 10 mil peticiones HTTPS y US$0,02 por GB hacia el origen.
+
+### Frenos y cómo soltarlos
+
+| Freno | Límite hoy | Qué provoca | Solución |
+|---|---|---|---|
+| Concurrencia de Lambda | 10 ejecuciones a la vez (cuenta nueva) | ~19 llamadas/s en total: unas 3 personas analizando a la vez, porque cada navegador envía 3 en paralelo | Pedir 1000 en Service Quotas y reservar un máximo para la función |
+| Rekognition DetectFaces | 25 llamadas/s por cuenta en us-east-2 | Un video de 1 minuto ocupa ~10 s de toda la cuota | Pedir aumento de cuota; el navegador ya reintenta con espera creciente ante un 429 |
+| Tope diario | 2000 llamadas al día | ~8 videos de 1 minuto por día en todo el servicio | Subirlo según presupuesto, con alarmas de AWS Budgets |
+| WAF por IP | 2000 peticiones cada 5 minutos | Un colegio detrás de una sola IP puede analizar ~8 videos cada 5 minutos | Subir el límite para `/detect-faces` o usar una clave más fina que la IP |
+| Costo del video | 240 cuadros = US$0,25 | El video domina el gasto | Muestreo adaptativo: enviar menos cuadros cuando la pista del navegador es estable |
+| Arranque en frío | ~1,3 s en el 1,7 % de las llamadas | La primera foto tarda más | Paquete más liviano, SnapStart para Python o concurrencia aprovisionada durante eventos |
+| Memoria de Lambda | se usan 174 de 1024 MB | Se paga ~6 veces la memoria que se usa | Graviton (arm64) y 512 MB: Lambda costaría ~60 % menos, si la duración no sube (medir con AWS Lambda Power Tuning) |
+| Tamaño de la petición | 6 MB por invocación síncrona de Lambda | Una foto más grande no llegaría a la función | Ya resuelto: el navegador envía una copia de máximo 2400 px |
+
+Los tres primeros frenos son cuotas de una cuenta nueva y un límite puesto a propósito para acotar el costo de un abuso: se sueltan con una solicitud de cuota o un ajuste, sin cambiar la arquitectura.
+
 ## Correrlo localmente
 
 Necesitas Python 3.11+, Node 18+ (solo para los tests) y credenciales de AWS con permiso para `rekognition:DetectFaces` y `rekognition:CompareFaces`.
