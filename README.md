@@ -279,7 +279,7 @@ Una foto es una llamada a DetectFaces; un video de 1 minuto son hasta 240 (4 cua
 |---|---|---|---|
 | Concurrencia de Lambda | 10 ejecuciones a la vez (cuenta nueva) | ~19 llamadas/s en total: unas 3 personas analizando a la vez, porque cada navegador envía 3 en paralelo | Pedir 1000 en Service Quotas y reservar un máximo para la función |
 | Rekognition DetectFaces | 25 llamadas/s por cuenta en us-east-2 | Un video de 1 minuto ocupa ~10 s de toda la cuota | Pedir aumento de cuota; el navegador ya reintenta con espera creciente ante un 429 |
-| Tope diario | 2000 llamadas al día | ~8 videos de 1 minuto por día en todo el servicio | Subirlo según presupuesto, con alarmas de AWS Budgets |
+| Tope diario | 5000 llamadas al día | ~20 videos de 1 minuto por día en todo el servicio | Subirlo según presupuesto, con alarmas de AWS Budgets |
 | WAF por IP | 2000 peticiones cada 5 minutos | Un colegio detrás de una sola IP puede analizar ~8 videos cada 5 minutos | Subir el límite para `/detect-faces` o usar una clave más fina que la IP |
 | Costo del video | 240 cuadros = US$0,25 | El video domina el gasto | Muestreo adaptativo: enviar menos cuadros cuando la pista del navegador es estable |
 | Arranque en frío | ~1,3 s en el 1,7 % de las llamadas | La primera foto tarda más | Paquete más liviano, SnapStart para Python o concurrencia aprovisionada durante eventos |

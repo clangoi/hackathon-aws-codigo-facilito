@@ -198,7 +198,7 @@ def dynamodb():
 # ---------- Daily limit of Rekognition calls ----------
 # The URL is public, so a daily cap bounds what abuse can cost. Only a number per day is stored
 # (no IPs, no images); the day's item deletes itself after 2 days (DynamoDB TTL on "ttl").
-DAILY_LIMIT = _env_int("DAILY_LIMIT", 2000)
+DAILY_LIMIT = _env_int("DAILY_LIMIT", 5000)
 
 
 def spend_daily_budget(calls: int) -> bool:

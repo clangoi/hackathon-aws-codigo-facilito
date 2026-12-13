@@ -15,7 +15,7 @@ set -euo pipefail
 FUNCTION="${FUNCTION:-resguardo-api}"
 ROLE="${ROLE:-resguardo-api-role}"
 STATS_TABLE="${STATS_TABLE:-resguardo-stats}"   # daily count of Rekognition calls
-DAILY_LIMIT="${DAILY_LIMIT:-2000}"               # max Rekognition calls per day (bounds the cost of abuse)
+DAILY_LIMIT="${DAILY_LIMIT:-5000}"               # max Rekognition calls per day (bounds the cost of abuse)
 REGION="${AWS_REGION:?Set AWS_REGION, e.g. us-east-2}"
 ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-http://localhost:8765,http://127.0.0.1:8765}"
 ALLOWED_ORIGIN_REGEX="${ALLOWED_ORIGIN_REGEX:-https://([a-z0-9-]+--)?resguardo\\.amplify\\.app}"

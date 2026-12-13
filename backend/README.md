@@ -40,7 +40,7 @@ Los perfiles de `aws login` necesitan `boto3[crt]`, que ya está en `requirement
 | `AWS_PROFILE` | (el por defecto) | Perfil de `~/.aws` a usar. |
 | `ALLOWED_ORIGINS` | `http://localhost:8765`, `http://127.0.0.1:8765` | Orígenes permitidos por CORS, separados por coma. En producción, pon el dominio del frontend. Un `*` explícito funciona, pero se registra un aviso: cualquier página web podría llamar a la API. |
 | `SIMILARITY_THRESHOLD` | `90` | Similitud mínima (0–100) para considerar que una cara es de una persona de referencia. |
-| `DAILY_LIMIT` | `2000` | Máximo de llamadas a Rekognition por día. Al pasarse, responde 429 hasta el día siguiente. |
+| `DAILY_LIMIT` | `5000` | Máximo de llamadas a Rekognition por día. Al pasarse, responde 429 hasta el día siguiente. |
 | `CF_SECRET` | (vacío: sin candado) | Secreto compartido con CloudFront. Copia durable en SSM (`/resguardo/cf-origin-secret`) y valor espejo en la Lambda; `backend/.build/cf-secret` es solo caché local. Con él, solo sirven las peticiones con el encabezado `x-resguardo-origin` correcto; lo configura `deploy-cloudfront-waf.sh`. Acepta varios valores separados por coma: al rotar, el script deja `nuevo,viejo` hasta que CloudFront termina de desplegar y luego solo el nuevo, sin cortes. |
 | `STATS_TABLE` | (vacío: sin tope) | Tabla de DynamoDB con el contador diario. En Lambda la define el despliegue (`resguardo-stats`). |
 
@@ -170,7 +170,7 @@ La URL de la función es pública y no pide inicio de sesión; estas son las def
 | Cuerpo gigante sin declarar (enviado por partes) | Se cuentan los bytes que realmente llegan; corte al tope y 413. Nada pasado el tope se guarda. |
 | Archivo enorme | Máximo 15 MB por archivo. |
 | Imagen "bomba" que crece en memoria | Tope de 50 megapíxeles, revisado antes de decodificar. |
-| Lluvia de llamadas a Rekognition | Tope diario (`DAILY_LIMIT`, por defecto 2000) contado en DynamoDB; responde 429 al pasarse. |
+| Lluvia de llamadas a Rekognition | Tope diario (`DAILY_LIMIT`, por defecto 5000) contado en DynamoDB; responde 429 al pasarse. |
 | Ráfaga de peticiones desde una IP | WAF sobre CloudFront: bloquea por encima de 2000 peticiones cada 5 minutos. |
 | Uso de la URL directa de Lambda | Con `CF_SECRET`, la API exige el encabezado `x-resguardo-origin`; solo CloudFront lo envía. Directo responde 403. |
 | Muchas llamadas a la vez | Timeout de Lambda de 30 s y el tope de concurrencia de la cuenta. |
