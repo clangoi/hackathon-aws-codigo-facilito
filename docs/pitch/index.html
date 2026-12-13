@@ -104,7 +104,7 @@
   .use h3{font-size:36px;line-height:1.1}
   .use p{font-size:var(--type-label);color:var(--muted);line-height:1.4}
   /* Frente al mercado */
-  .market h2{margin-bottom:34px}
+  .market h2{margin-bottom:24px}
   .cmp{font-size:23px;line-height:1.3;table-layout:fixed}
   .cmp th{font-size:21px;padding:0 16px 16px 0;vertical-align:top}
   .cmp td{padding:12px 16px 12px 0;color:var(--muted)}
@@ -113,8 +113,23 @@
   .cmp th:last-child{color:var(--yellow);border-radius:18px 18px 0 0;padding-top:16px}
   .cmp tr:last-child td:last-child{border-radius:0 0 18px 18px}
   .cmp .no{color:#B3261E}
-  .cmp .lgs{display:flex;gap:10px;margin-bottom:12px}
-  .cmp .lg{width:52px;height:52px;border-radius:12px;object-fit:contain;display:block}
+  .cmp td{vertical-align:middle}
+  .cmp tbody td{padding-top:11px;padding-bottom:11px}
+  .cmp .m{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:50%;font:800 28px/1 var(--body);vertical-align:middle;flex:none}
+  .cmp .m.y{background:#D6F3F1;color:#0F7C76} .cmp .m.y::before{content:"✓"}
+  .cmp .m.n{background:#FDE2E0;color:#B3261E} .cmp .m.n::before{content:"✕";font-size:24px}
+  .cmp .m.p{background:#FFF0C2;color:#8A6D00} .cmp .m.p::before{content:"~"}
+  .cmp td:last-child .m.y{background:var(--yellow);color:var(--navy)}
+  .cmp .mc{display:flex;align-items:center;gap:12px}
+  .cmp small{font-size:19px;line-height:1.2;color:var(--muted);font-weight:600}
+  .cmp td:last-child small{color:var(--soft-on-navy)}
+  .cmp-bottom{display:flex;align-items:center;justify-content:space-between;gap:30px;margin-top:18px}
+  .cmp-bottom .cmp-foot{margin:0;font-size:30px;text-align:right}
+  .cmp-key{display:flex;gap:22px;font-size:21px;color:var(--muted);flex:none}
+  .cmp-key span{display:flex;align-items:center;gap:8px}
+  .cmp-key .m{width:30px;height:30px;font-size:19px}
+  .cmp .lgs{display:flex;gap:10px;margin-bottom:10px}
+  .cmp .lg{width:46px;height:46px;border-radius:12px;object-fit:contain;display:block}
   .cmp th:last-child .lg{border-radius:0;width:auto}
   .cmp-foot{margin-top:22px;font:700 32px/1.25 var(--display);color:var(--navy)}
   .src{margin-top:10px;font-size:20px;color:var(--muted)}
@@ -406,15 +421,16 @@
     <table class="cmp">
       <thead><tr><th></th><th><span class="lgs"><img class="lg" src="assets/logos/signal.svg" alt="Logo de Signal"></span>Signal</th><th><span class="lgs"><img class="lg" src="assets/logos/youtubestudio.svg" alt="Logo de YouTube Studio"></span>YouTube Studio</th><th><span class="lgs"><img class="lg" src="assets/logos/veed.svg" alt="Logo de VEED"><img class="lg" src="assets/logos/picsart.svg" alt="Logo de Picsart"><img class="lg" src="assets/logos/kapwing.webp" alt="Logo de Kapwing"></span>Editores en línea<br>(VEED, Picsart, Kapwing)</th><th><span class="lgs"><img class="lg" src="assets/logos/brighterai.webp" alt="Logo de brighter AI"></span>Empresariales<br>(brighter AI)</th><th><span class="lgs"><img class="lg" src="assets/logos/resguardo.webp" alt="Logo de Resguardo"></span>Resguardo</th></tr></thead>
       <tbody>
-        <tr><td>Fotos y videos</td><td class="no">Solo fotos</td><td class="no">Solo videos ya publicados</td><td>Sí</td><td>Sí</td><td>Sí, muchos a la vez</td></tr>
-        <tr><td>Máscara que sigue la cara</td><td class="no">No aplica</td><td>Sí</td><td>En algunos</td><td>Sí</td><td>Sí</td></tr>
-        <tr><td>El video no se sube</td><td>Sí, en el teléfono</td><td class="no">Hay que subirlo a YouTube</td><td class="no">Por lo general se sube</td><td>Nube o servidor propio</td><td>Solo salen algunos cuadros y se descartan</td></tr>
-        <tr><td>Sin cuenta</td><td class="no">Cuenta de Signal</td><td class="no">Canal de YouTube</td><td class="no">Casi siempre piden cuenta</td><td class="no">Contrato</td><td>Sí</td></tr>
-        <tr><td>Gratis, sin marca de agua</td><td>Sí</td><td>Sí</td><td class="no">Plan gratis con límites o marca</td><td class="no">Pago con cotización</td><td>Sí</td></tr>
-        <tr><td>Dejar visible a una persona</td><td class="no">Hay que borrar a mano</td><td>Se eligen las caras</td><td>Según el producto</td><td>Según el producto</td><td>Doble clic, en todo el video</td></tr>
+        <tr><td>Fotos y videos</td><td><div class="mc"><span class="m n" role="img" aria-label="No"></span><small>Solo fotos</small></div></td><td><div class="mc"><span class="m n" role="img" aria-label="No"></span><small>Solo videos publicados</small></div></td><td><div class="mc"><span class="m y" role="img" aria-label="Sí"></span></div></td><td><div class="mc"><span class="m y" role="img" aria-label="Sí"></span></div></td><td><div class="mc"><span class="m y" role="img" aria-label="Sí"></span><small>Muchos a la vez</small></div></td></tr>
+        <tr><td>Máscara que sigue la cara</td><td><div class="mc"><span class="m n" role="img" aria-label="No"></span><small>No aplica</small></div></td><td><div class="mc"><span class="m y" role="img" aria-label="Sí"></span></div></td><td><div class="mc"><span class="m p" role="img" aria-label="En parte"></span><small>En algunos</small></div></td><td><div class="mc"><span class="m y" role="img" aria-label="Sí"></span></div></td><td><div class="mc"><span class="m y" role="img" aria-label="Sí"></span></div></td></tr>
+        <tr><td>El video no se sube</td><td><div class="mc"><span class="m y" role="img" aria-label="Sí"></span><small>Solo en el teléfono</small></div></td><td><div class="mc"><span class="m n" role="img" aria-label="No"></span><small>Se sube a YouTube</small></div></td><td><div class="mc"><span class="m n" role="img" aria-label="No"></span><small>Se sube</small></div></td><td><div class="mc"><span class="m p" role="img" aria-label="En parte"></span><small>Nube o servidor propio</small></div></td><td><div class="mc"><span class="m y" role="img" aria-label="Sí"></span><small>Solo salen algunos cuadros</small></div></td></tr>
+        <tr><td>Sin cuenta</td><td><div class="mc"><span class="m n" role="img" aria-label="No"></span></div></td><td><div class="mc"><span class="m n" role="img" aria-label="No"></span></div></td><td><div class="mc"><span class="m n" role="img" aria-label="No"></span></div></td><td><div class="mc"><span class="m n" role="img" aria-label="No"></span><small>Contrato</small></div></td><td><div class="mc"><span class="m y" role="img" aria-label="Sí"></span></div></td></tr>
+        <tr><td>Gratis, sin marca de agua</td><td><div class="mc"><span class="m y" role="img" aria-label="Sí"></span></div></td><td><div class="mc"><span class="m y" role="img" aria-label="Sí"></span></div></td><td><div class="mc"><span class="m p" role="img" aria-label="En parte"></span><small>Con límites o marca</small></div></td><td><div class="mc"><span class="m n" role="img" aria-label="No"></span><small>Pago</small></div></td><td><div class="mc"><span class="m y" role="img" aria-label="Sí"></span></div></td></tr>
+        <tr><td>Dejar visible a una persona</td><td><div class="mc"><span class="m n" role="img" aria-label="No"></span><small>Borrar a mano</small></div></td><td><div class="mc"><span class="m y" role="img" aria-label="Sí"></span></div></td><td><div class="mc"><span class="m p" role="img" aria-label="En parte"></span><small>Según el producto</small></div></td><td><div class="mc"><span class="m p" role="img" aria-label="En parte"></span><small>Según el producto</small></div></td><td><div class="mc"><span class="m y" role="img" aria-label="Sí"></span><small>Doble clic</small></div></td></tr>
       </tbody>
     </table>
-    <p class="cmp-foot">La única de la lista que junta fotos y videos, sin subir el video, sin cuenta y gratis.</p>
+    <div class="cmp-bottom"><p class="cmp-key cmp"><span><span class="m y"></span>Sí</span><span><span class="m p"></span>En parte o depende</span><span><span class="m n"></span>No</span></p>
+    <p class="cmp-foot">La única de la lista que junta fotos y videos, sin subir el video, sin cuenta y gratis.</p></div>
     <p class="src">Fuentes: sitios y ayuda oficial de cada servicio, revisados en diciembre de 2026. Logos de sus respectivos dueños, usados solo para identificarlos.</p>
   </section>
 
