@@ -164,7 +164,7 @@
   function setCover(it, mode) {
     if (!it) { state.cover = mode; syncCover(); return; }
     it.cover = mode;
-    handlesOf(it).forEach(h => { h.manual = false; delete h.person; });
+    handlesOf(it).forEach(h => { h.manual = false; });
     syncCover(); rematch(it); draw();
   }
   // The panel shows the mode and the people of the file on screen
@@ -219,23 +219,32 @@
     list.push(person); h.person = person.id;
     renderRefs(); scheduleRematch(mode);
   }
-  // A person leaves the list: the faces where the user chose them go back to the mode's rule,
-  // and every file with that mode is checked again
-  function removePerson(r, mode) {
-    const list = listFor(mode), i = list.indexOf(r);
+  // Each chosen person is either covered (state.picks) or visible (state.refs) in every file.
+  // A person changes side: the faces they were chosen from change at once, and the files of both
+  // modes are checked again. If the other list is full, the person just leaves.
+  const sideOf = id => (state.picks.some(p => p.id === id) ? 'pick' : state.refs.some(p => p.id === id) ? 'except' : null);
+  function movePerson(r, from) {
+    const src = listFor(from), i = src.indexOf(r);
     if (i < 0) return;
-    list.splice(i, 1); URL.revokeObjectURL(r.url);
-    state.items.forEach(it => handlesOf(it).forEach(h => { if (h.person === r.id) { h.manual = false; delete h.person; } }));
-    renderRefs(); rematchMode(mode);
+    src.splice(i, 1);
+    const to = from === 'pick' ? 'except' : 'pick', dst = listFor(to), stays = dst.length < MAX_REFS;
+    if (stays) dst.push(r); else URL.revokeObjectURL(r.url);
+    state.items.forEach(it => handlesOf(it).forEach(h => {
+      if (h.person !== r.id) return;
+      if (stays) { h.keep = to === 'except'; h.manual = true; } else { h.manual = false; delete h.person; }
+      it.reviewed = false;
+    }));
+    renderRefs(); rematchMode('pick'); rematchMode('except');
   }
   function renderRefs() {
     const mode = modeOf(cur()), box = $('refs'), list = listFor(mode), pick = mode === 'pick'; box.innerHTML = '';
     $('refTitle').textContent = pick ? 'Personas que se cubrirán' : 'Personas que quedarán visibles';
     list.forEach(r => {
       const d = document.createElement('div'); d.className = 'ref' + (r.bad ? ' bad' : '') + (pick ? ' cover' : '');
-      d.innerHTML = `<img alt="Persona ${pick ? 'que se cubrirá' : 'que quedará visible'}" src="${r.url}"><button type="button" class="x" aria-label="Quitar esta persona">×</button>`;
+      const move = pick ? 'Dejar visible a esta persona (pasa a «Todas menos algunas»)' : 'Volver a cubrir a esta persona (pasa a «Solo algunas»)';
+      d.innerHTML = `<img alt="Persona ${pick ? 'que se cubrirá' : 'que quedará visible'}" src="${r.url}"><button type="button" class="x" aria-label="${move}" title="${move}">×</button>`;
       if (r.bad) d.title = 'No encontramos una cara en esta foto';
-      d.querySelector('.x').onclick = () => removePerson(r, mode);
+      d.querySelector('.x').onclick = () => movePerson(r, mode);
       box.appendChild(d);
     });
     if (list.length < MAX_REFS) {
@@ -251,6 +260,7 @@
       : (pick
         ? 'Toca en tus archivos la cara de cada persona que quieras cubrir. La buscamos en todo el video y en los demás archivos con «Solo algunas»; las demás caras quedan visibles. También puedes subir una foto de su cara (+).'
         : 'Toca en tus archivos la cara de cada persona que quiera aparecer y elige "Dejar visible a esta persona": la buscamos en todos los archivos con «Todas menos algunas». También puedes subir una foto de su cara de frente (+).')
+        + (pick ? ' Con × la persona queda visible y pasa a «Todas menos algunas».' : ' Con × la persona se vuelve a cubrir y pasa a «Solo algunas».')
         + ' Las usamos solo para comparar y no se guardan.';
   }
   const loaded = it => !!(it && (it.img || (it.kind === 'video' && it.w)));
@@ -904,13 +914,18 @@
   // also becomes one of the people of the list, so it is looked for in the other files and in
   // the rest of the video.
   // Undoing the choice on the face a person was taken from also takes that person out of the list.
+  // A face chosen from a person that is already in a list moves that person to the other side.
   function setKeep(it, h, keep) {
     const mode = modeOf(it), joins = (mode === 'except' && keep) || (mode === 'pick' && !keep);
-    const linked = h.person && listFor(mode).find(p => p.id === h.person);
-    if (linked && !joins) { removePerson(linked, mode); h.keep = keep; h.manual = true; it.reviewed = false; draw(); return; }
+    const side = h.person && sideOf(h.person);
     h.keep = keep; h.manual = true; it.reviewed = false;
-    const m = masksOf(it, nowOf(it)).find(x => x.h === h);
-    if (joins && h.auto && m && !linked) personFromFace(it, m, mode, h);
+    if (side) {
+      const want = keep ? 'except' : 'pick';
+      if (side !== want) movePerson(listFor(side).find(p => p.id === h.person), side);
+    } else {
+      const m = masksOf(it, nowOf(it)).find(x => x.h === h);
+      if (joins && h.auto && m) personFromFace(it, m, mode, h);
+    }
     draw();
   }
   $('toggleKeep').onclick = () => { const it = cur(); if (it && state.sel) setKeep(it, state.sel, !state.sel.keep); };
