@@ -118,6 +118,37 @@
   .cmp th:last-child .lg{border-radius:0;width:auto}
   .cmp-foot{margin-top:22px;font:700 32px/1.25 var(--display);color:var(--navy)}
   .src{margin-top:10px;font-size:20px;color:var(--muted)}
+
+  /* Seguridad y frenos */
+  .ico{display:inline-flex;align-items:center;justify-content:center;width:64px;height:64px;border-radius:18px;flex:none}
+  .ico svg{width:36px;height:36px}
+  .sec h2,.brk h2{margin-bottom:10px}
+  .sec-sub{font-size:28px;color:var(--muted);margin-bottom:34px}
+  .rkgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;flex:1}
+  .rk{background:var(--white);border-radius:24px;padding:30px 32px;display:flex;flex-direction:column;gap:6px;box-shadow:0 6px 0 rgba(0,0,128,.10)}
+  .rk .ico{margin-bottom:14px}
+  .rk.pink .ico{background:#FFE0EF;color:#C2185B} .rk.teal .ico{background:#D6F3F1;color:#0F7C76}
+  .rk.orange .ico{background:#FFE7CC;color:#B35F00} .rk.yellow .ico{background:#FFF3B0;color:#8A6D00}
+  .rk-risk{font-size:24px;color:var(--muted);line-height:1.25}
+  .rk-big{font:700 50px/1.1 var(--display);color:var(--navy)}
+  .rk-how{font-size:23px;color:var(--ink);line-height:1.3}
+  .bk-legend{display:flex;gap:30px;font-size:22px;color:var(--muted);margin:6px 0 26px}
+  .bk-legend span{display:flex;align-items:center;gap:10px}
+  .bk-legend span::before{content:"";width:22px;height:22px;border-radius:6px;background:var(--c)}
+  .aws{--c:var(--orange)} .own{--c:var(--pink)} .opt{--c:var(--teal)}
+  .bkgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:22px;flex:1}
+  .bk{background:var(--white);border-radius:22px;padding:22px 24px;display:flex;flex-direction:column;gap:4px;border-top:10px solid var(--c)}
+  .bk-top{display:flex;align-items:center;gap:14px;margin-bottom:8px}
+  .bk .ico{width:52px;height:52px;border-radius:14px;background:var(--c);color:var(--white)}
+  .bk .ico svg{width:30px;height:30px}
+  .bk-name{font:700 25px/1.15 var(--display);color:var(--navy)}
+  .bk-big{font:700 46px/1.05 var(--display);color:var(--ink)}
+  .bk-eff{font-size:21px;color:var(--muted);line-height:1.3}
+  .bk-fix{margin-top:auto;padding-top:12px;font-size:22px;line-height:1.3;color:var(--navy);font-weight:700;display:flex;gap:8px}
+  .bk-fix span{color:var(--c)}
+  .bk.sum{background:var(--navy);border-top-color:var(--yellow);color:var(--white);justify-content:center}
+  .bk.sum p:first-child{font:700 32px/1.2 var(--display);color:var(--yellow);margin-bottom:10px}
+  .bk.sum .bk-eff{color:var(--soft-on-navy);font-size:22px}
   /* La app */
   .how{display:grid;grid-template-columns:1000px 1fr;gap:56px;flex:1;align-items:start}
   .howslide h2{margin-bottom:34px}
@@ -620,20 +651,11 @@ c.<span class="f">drawImage</span>(frame, <span class="s">0</span>, <span class=
     </div>
   </section>
 
-  <section data-label="Seguridad">
+  <section data-label="Seguridad" class="sec">
     <span class="label">13 · Seguridad</span>
     <h2>Seguridad</h2>
-    <table>
-      <thead><tr><th>Riesgo</th><th>Cómo lo cubrimos</th></tr></thead>
-      <tbody>
-        <tr><td>Abuso de la API pública</td><td>Tres barreras: WAF por IP (2000 cada 5 min), tope diario de 2000 llamadas a Rekognition y URL directa cerrada.</td></tr>
-        <tr><td>Imágenes "bomba"</td><td>Máximo 50 megapíxeles, 15 MB por archivo y 40 MB por petición, contando los bytes reales.</td></tr>
-        <tr><td>Código inyectado en la página</td><td>Content Security Policy: solo código propio, Google Fonts y la API.</td></tr>
-        <tr><td>Otros sitios usando la API</td><td>CORS limitado a la página de Amplify y al encabezado Content-Type.</td></tr>
-        <tr><td>Respuestas guardadas o incrustadas</td><td>Cabeceras no-store, nosniff, no-referrer, DENY y Strict-Transport-Security.</td></tr>
-        <tr><td>Caras que la detección no ve</td><td>Revisión obligatoria con vista previa antes de descargar.</td></tr>
-      </tbody>
-    </table>
+    <p class="sec-sub">Cada riesgo, y la defensa que ya está en producción</p>
+    <div class="rkgrid"><div class="rk pink"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span><p class="rk-risk">Abuso de la API</p><p class="rk-big">3 barreras</p><p class="rk-how">WAF por IP · tope diario · URL directa cerrada</p></div><div class="rk teal"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg></span><p class="rk-risk">Imágenes “bomba”</p><p class="rk-big">50 MP · 15 MB</p><p class="rk-how">por archivo; 40 MB por petición, contando bytes reales</p></div><div class="rk orange"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></span><p class="rk-risk">Código inyectado</p><p class="rk-big">CSP</p><p class="rk-how">solo código propio, Google Fonts y la API</p></div><div class="rk yellow"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 3 2.5 15 0 18M12 3c-2.5 3-2.5 15 0 18"/></svg></span><p class="rk-risk">Otros sitios usando la API</p><p class="rk-big">CORS</p><p class="rk-how">solo la página de Resguardo puede llamarla</p></div><div class="rk pink"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg></span><p class="rk-risk">Respuestas guardadas o incrustadas</p><p class="rk-big">no-store</p><p class="rk-how">más HSTS, nosniff, DENY y no-referrer</p></div><div class="rk teal"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><p class="rk-risk">Caras que la detección no ve</p><p class="rk-big">Revisión</p><p class="rk-how">vista previa obligatoria antes de descargar</p></div></div>
   </section>
 
   <section data-label="Escalamiento: rendimiento y costos" class="paper">
@@ -667,21 +689,11 @@ c.<span class="f">drawImage</span>(frame, <span class="s">0</span>, <span class=
     </div>
   </section>
 
-  <section data-label="Escalamiento: frenos y soluciones">
+  <section data-label="Escalamiento: frenos y soluciones" class="brk">
     <span class="label">15 · Escalamiento</span>
     <h2>Frenos y cómo soltarlos</h2>
-    <table class="brakes">
-      <thead><tr><th>Freno</th><th>Límite hoy</th><th>Qué provoca</th><th>Solución</th></tr></thead>
-      <tbody>
-        <tr><td>Concurrencia de Lambda</td><td>10 a la vez (cuenta nueva)</td><td>~19 llamadas/s en total: unas 3 personas analizando a la vez</td><td>Pedir 1000 en Service Quotas y reservar un máximo para la función</td></tr>
-        <tr><td>Rekognition DetectFaces</td><td>25 llamadas/s</td><td>Un video de 1 minuto ocupa ~10 s de toda la cuota</td><td>Pedir aumento de cuota; el navegador ya reintenta con espera ante un 429</td></tr>
-        <tr><td>Tope diario</td><td>2000 llamadas al día</td><td>~8 videos de 1 minuto por día en todo el servicio</td><td>Subirlo según presupuesto, con alarmas de AWS Budgets</td></tr>
-        <tr><td>WAF por IP</td><td>2000 peticiones / 5 min</td><td>Un colegio detrás de una sola IP: ~8 videos cada 5 minutos</td><td>Subir el límite para /detect-faces o usar una clave más fina que la IP</td></tr>
-        <tr><td>Costo del video</td><td>240 cuadros = US$0,25</td><td>El video domina el gasto</td><td>Muestreo adaptativo: menos cuadros cuando la pista del navegador es estable</td></tr>
-        <tr><td>Arranque en frío</td><td>1,3 s en el 1,7&nbsp;%</td><td>La primera foto tarda más</td><td>Paquete más liviano, SnapStart para Python o concurrencia aprovisionada en eventos</td></tr>
-        <tr><td>Memoria de Lambda</td><td>174 de 1024 MB</td><td>Pagamos ~6 veces la memoria que se usa</td><td>Graviton (arm64) y 512 MB: Lambda cuesta ~60&nbsp;% menos (medir con Power Tuning)</td></tr>
-      </tbody>
-    </table>
+    <div class="bk-legend"><span class="aws">Cuota de AWS: se pide</span><span class="own">Límite nuestro: se ajusta</span><span class="opt">Optimización</span></div>
+    <div class="bkgrid"><div class="bk aws"><div class="bk-top"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg></span><p class="bk-name">Concurrencia de Lambda</p></div><p class="bk-big">10</p><p class="bk-eff">a la vez · unas 3 personas analizando</p><p class="bk-fix"><span>→</span>Pedir 1000 en Service Quotas</p></div><div class="bk aws"><div class="bk-top"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 10h.01M15 10h.01M8.5 15c2 1.6 5 1.6 7 0"/></svg></span><p class="bk-name">Rekognition</p></div><p class="bk-big">25/s</p><p class="bk-eff">un video de 1 min ocupa ~10 s de la cuota</p><p class="bk-fix"><span>→</span>Pedir aumento de cuota</p></div><div class="bk own"><div class="bk-top"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><p class="bk-name">Tope diario</p></div><p class="bk-big">2000</p><p class="bk-eff">llamadas al día · ~8 videos de 1 min</p><p class="bk-fix"><span>→</span>Subirlo con alarmas de AWS Budgets</p></div><div class="bk own"><div class="bk-top"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M12 7v5M12 12l-6 5M12 12l6 5"/></svg></span><p class="bk-name">WAF por IP</p></div><p class="bk-big">2000</p><p class="bk-eff">cada 5 min · un colegio: ~8 videos</p><p class="bk-fix"><span>→</span>Límite propio para /detect-faces</p></div><div class="bk opt"><div class="bk-top"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9c-.5-1-1.6-1.5-3-1.5-1.8 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2-1.5 0-2.6-.6-3-1.6M12 6v1.5M12 16.5V18"/></svg></span><p class="bk-name">Costo del video</p></div><p class="bk-big">US$0,25</p><p class="bk-eff">por minuto de video (240 cuadros)</p><p class="bk-fix"><span>→</span>Menos cuadros si la cara está quieta</p></div><div class="bk opt"><div class="bk-top"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 4l3 2 3-2M9 20l3-2 3 2"/></svg></span><p class="bk-name">Arranque en frío</p></div><p class="bk-big">1,3 s</p><p class="bk-eff">en el 1,7&nbsp;% de las llamadas</p><p class="bk-fix"><span>→</span>Paquete liviano o SnapStart</p></div><div class="bk opt"><div class="bk-top"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 11v2M11 11v2M15 11v2M7 17v3M12 17v3M17 17v3"/></svg></span><p class="bk-name">Memoria de Lambda</p></div><p class="bk-big">174 MB</p><p class="bk-eff">usados de 1024 MB asignados</p><p class="bk-fix"><span>→</span>Graviton y 512 MB: −60&nbsp;% en Lambda</p></div><div class="bk sum"><p>Ningún freno obliga a reescribir la app.</p><p class="bk-eff">Todos se sueltan con una solicitud o un ajuste de configuración.</p></div></div>
   </section>
 
   <section data-label="Demo" class="demo navy">
