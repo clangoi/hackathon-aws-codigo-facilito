@@ -111,7 +111,6 @@
   .drop p{color:var(--muted);max-width:40ch}
   .drop-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
   .drop-actions .btn{cursor:pointer}
-  .drop .cam-note{font-size:12.5px;max-width:44ch}
   .drop .formats{font:600 11.5px/1 var(--mono);letter-spacing:.06em;color:var(--muted)}
   .editor{position:relative;flex:1;display:grid;place-items:center;min-height:360px;min-width:0}
   .loading{font-weight:700;color:var(--muted)}
@@ -148,6 +147,11 @@
   .face-item.sel .fi-pic{outline:4px solid #FFD700;outline-offset:3px;box-shadow:0 0 0 9px rgba(255,215,0,.35)}
   .face-item.sel .fi-txt{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
   .fi-txt{font-size:12px;font-weight:700}
+  .face-list{user-select:none;-webkit-user-select:none}
+  .marquee{position:absolute;border:2px dashed #E0B000;background:rgba(255,215,0,.18);pointer-events:none;z-index:2}
+  .group-tools{margin-top:12px;padding:12px;border:2px solid #FFD700;border-radius:12px;background:var(--butter-soft);display:flex;flex-direction:column;gap:10px}
+  .group-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:14px}
+  .link-btn{border:0;background:none;padding:0;color:var(--blue);font-weight:700;font-size:13px;text-decoration:underline;cursor:pointer}
   .face-item[aria-pressed="false"] .fi-txt{color:var(--teal)}
   .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;font-weight:600}
   .legend span{display:flex;align-items:center;gap:6px}
@@ -271,8 +275,11 @@
   .row .btn{flex:1;min-width:0;padding:0 14px;font-size:14px}
   .note{font-size:13px;color:var(--muted);line-height:1.5}
   .note.warn{color:var(--blue);background:var(--butter-soft);padding:10px 12px;border-radius:8px}
-  .selected-tools{display:none;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--rule);border-radius:10px}
-  .selected-tools.on{display:flex}
+  .mask-pop{position:absolute;z-index:5;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--white);border:2px solid var(--blue);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,128,.25);font-size:13px;font-weight:700;white-space:nowrap}
+  .mask-pop[hidden]{display:none}
+  .mask-pop input{width:min(140px,30vw);accent-color:var(--blue)}
+  .mask-pop output{min-width:3.4em;text-align:right}
+  .pop-x{border:0;border-radius:8px;background:var(--danger);color:var(--white);font:700 12px/1 var(--body);padding:6px 8px;cursor:pointer}
   .btn.danger{border-color:var(--danger);color:var(--danger);background:transparent}
   .btn.danger:hover{background:#FBE9E7}
 
@@ -392,17 +399,23 @@
             <div class="drop" id="drop">
               <span class="tag">Arrastra aquí o haz clic</span>
               <h3>Sube fotos o videos</h3>
-              <p>Puedes elegir muchos a la vez. Los archivos se procesan y se descartan: no quedan guardados en ningún servidor. Buscar los rostros de un video tarda aprox. 1,5 segundos por cada segundo de video.</p>
+              <p>Los archivos se procesan y se descartan. Buscar los rostros de un video tarda aprox. 1,5 segundos por cada segundo de video.</p>
               <div class="drop-actions">
                 <label class="btn" for="file">Elegir archivos</label>
                 <label class="btn ghost" for="camPhoto">Tomar foto</label>
                 <label class="btn ghost" for="camVideo">Grabar video</label>
               </div>
-              <p class="cam-note">Con la cámara, la foto o el video llega directo aquí para protegerlo; en la mayoría de los teléfonos no queda guardado en tu galería.</p>
               <span class="formats">JPG · PNG · WEBP · MP4 · MOV · videos de hasta 1 minuto · hasta 50 archivos</span>
             </div>
             <div class="canvas-wrap" id="canvasWrap">
               <canvas id="canvas" aria-label="Vista previa. Haz clic sobre un rostro para cubrirlo."></canvas>
+              <!-- Size of the selected mask, shown right under it -->
+              <div class="mask-pop" id="maskPop" hidden>
+                <label for="size">Tamaño</label>
+                <input type="range" id="size" min="20" max="400" value="100">
+                <output id="sizeOut"></output>
+                <button type="button" class="pop-x" id="remove" aria-label="Quitar esta máscara" title="Quitar esta máscara">Quitar</button>
+              </div>
               <div class="vbar" id="vbar" hidden>
                 <button type="button" class="vstep" id="vprev" aria-label="Retroceder un momento" title="Retroceder un momento (←)">‹</button>
                 <button type="button" class="vplay" id="vplay" aria-label="Reproducir">▶</button>
@@ -433,17 +446,7 @@
             <strong id="panelFile">Sube un archivo para empezar</strong>
           </div>
           <div class="step">
-            <div class="step-head"><h3>Qué caras cubrir</h3><span class="tag">Paso 1</span></div>
-            <div class="face-all" id="faceAllRow" hidden>
-              <label class="check"><input type="checkbox" id="faceAll" checked> Cubrir todas</label>
-              <output id="faceCount"></output>
-            </div>
-            <div class="face-list" id="faceList" role="group" aria-label="Caras de este archivo"></div>
-            <p class="note" id="faceListNote">Sube un archivo para ver sus caras.</p>
-          </div>
-
-          <div class="step">
-            <div class="step-head"><h3>Tipo de máscara</h3><span class="tag">Paso 2</span></div>
+            <div class="step-head"><h3>Tipo de máscara</h3><span class="tag">Paso 1</span></div>
             <div class="seg" role="group" aria-label="Tipo de máscara">
               <button type="button" data-mode="blur" aria-pressed="true">Difuminado</button>
               <button type="button" data-mode="pixel" aria-pressed="false">Pixelado</button>
@@ -463,6 +466,23 @@
             <p class="note" id="styleNote">Se aplicará a los archivos que agregues.</p>
           </div>
 
+          <div class="step">
+            <div class="step-head"><h3>Qué caras cubrir</h3><span class="tag">Paso 2</span></div>
+            <div class="face-all" id="faceAllRow" hidden>
+              <label class="check"><input type="checkbox" id="faceAll" checked> Cubrir todas</label>
+              <output id="faceCount"></output>
+            </div>
+            <div class="face-list" id="faceList" role="group" aria-label="Caras de este archivo"></div>
+            <div class="group-tools" id="groupTools" hidden>
+              <div class="group-head"><strong id="groupCount"></strong><button type="button" class="link-btn" id="groupClear">Quitar selección</button></div>
+              <div class="row">
+                <button class="btn" type="button" id="groupCover">Cubrir seleccionadas</button>
+                <button class="btn ghost" type="button" id="groupShow">Dejar visibles</button>
+              </div>
+            </div>
+            <p class="note" id="faceListNote">Sube un archivo para ver sus caras.</p>
+          </div>
+
           <div class="step locked" id="facesStep">
             <div class="step-head"><h3>Rostros</h3><span class="tag">Paso 3</span></div>
             <div class="faces-meta"><span>Rostros cubiertos</span><span class="count" id="count">0</span></div>
@@ -470,14 +490,6 @@
             <div class="row">
               <button class="btn ghost" type="button" id="detect">Detectar de nuevo</button>
               <button class="btn ghost" type="button" id="clear">Quitar todas</button>
-            </div>
-            <div class="selected-tools" id="selTools">
-              <div class="field">
-                <div class="field-row"><label for="size">Tamaño de la máscara</label><output id="sizeOut"></output></div>
-                <input type="range" id="size" min="20" max="400" value="100">
-              </div>
-              <button class="btn ghost" type="button" id="toggleKeep">Dejar esta cara visible</button>
-              <button class="btn danger" type="button" id="remove">Quitar esta máscara</button>
             </div>
             <p class="note" id="facesNote">Haz clic sobre cada rostro. Arrastra una máscara para moverla.</p>
           </div>
@@ -533,21 +545,22 @@
       <div class="details" id="detalles">
         <h3>Los detalles</h3>
         <details open>
-          <summary>Qué caras cubrir</summary>
-          <ul>
-            <li>En cada archivo te mostramos la lista de caras que encontramos, cada una con una foto pequeña sacada del mismo archivo. En los videos, cada cara aparece una vez aunque se mueva.</li>
-            <li>Todas las caras empiezan cubiertas. Con un clic en una cara de la lista la destacamos en la imagen (en un video, saltamos al momento en que aparece). Con doble clic la dejas visible, y con otro doble clic vuelves a cubrirla. <b>Cubrir todas</b> las marca o desmarca de una vez.</li>
-            <li>Lo que eliges vale solo para ese archivo.</li>
-            <li>En un video, si una persona sale y vuelve a entrar, o se da vuelta, puede aparecer más de una vez en la lista: revisa cada una.</li>
-            <li>Si no encontramos una cara, tócala en la imagen para cubrirla. También aparecerá en la lista.</li>
-          </ul>
-        </details>
-        <details>
           <summary>Tipo de máscara</summary>
           <ul>
             <li>Cada archivo tiene su propio tipo de máscara: difuminado, pixelado o sticker. Los archivos que agregues empiezan con el último tipo elegido.</li>
             <li>El difuminado y el pixelado tienen intensidad. Para el sticker puedes buscar un emoji o subir tu propia imagen.</li>
-            <li>Puedes mover una máscara arrastrándola y cambiar su tamaño. Si tocas donde no hay una máscara, agregas una.</li>
+            <li>Puedes mover una máscara arrastrándola. Al seleccionar una cara cubierta, aparece bajo ella el control para cambiar el tamaño de su máscara. Si haces un clic donde no hay una máscara, agregas una (y la puedes quitar desde ese mismo control).</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Qué caras cubrir</summary>
+          <ul>
+            <li>En cada archivo te mostramos la lista de caras que encontramos, cada una con una foto pequeña sacada del mismo archivo. En los videos, cada cara aparece una vez aunque se mueva.</li>
+            <li>Todas las caras empiezan cubiertas. Con un clic en una cara de la lista la destacamos en la imagen (en un video, saltamos al momento en que aparece). Con doble clic la dejas visible, y con otro doble clic vuelves a cubrirla. <b>Cubrir todas</b> las marca o desmarca de una vez.</li>
+            <li>Para elegir varias caras a la vez, mantén el clic y arrastra un cuadrado sobre la imagen (en el teléfono, con el dedo) o sobre la lista. Después usa <b>Cubrir seleccionadas</b> o <b>Dejar visibles</b>, o haz doble clic en una de ellas para cambiarlas todas. Esc quita la selección.</li>
+            <li>Lo que eliges vale solo para ese archivo.</li>
+            <li>En un video, si una persona sale y vuelve a entrar, o se da vuelta, puede aparecer más de una vez en la lista: revisa cada una.</li>
+            <li>Si no encontramos una cara, tócala en la imagen para cubrirla. También aparecerá en la lista.</li>
           </ul>
         </details>
         <details>

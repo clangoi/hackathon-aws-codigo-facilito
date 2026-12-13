@@ -43,7 +43,7 @@
   // sel: the selected mask (photo) or track (video), or null
   // def: the mask style shown while there are no files, and the one new files start with (the
   // last one chosen). Each file keeps its own copy in item.style.
-  const state = { def: { mode: 'blur', intensity: 80, sticker: EMOJIS[1], customSticker: null }, items: [], current: null, sel: null, chosen: new Set() };
+  const state = { def: { mode: 'blur', intensity: 80, sticker: EMOJIS[1], customSticker: null }, items: [], current: null, sel: null, group: [], chosen: new Set() };
   const $ = id => document.getElementById(id);
   const canvas = $('canvas'), ctx = canvas.getContext('2d');
   const supportsFilter = 'filter' in ctx;
@@ -175,6 +175,20 @@
   }
   // A choice made on a face: from the list, the button of the selected face, or "Cubrir todas"
   function setKeep(it, h, keep) { h.keep = keep; h.manual = true; it.reviewed = false; draw(); }
+  // Several faces selected at once (with a square drawn over the image or the list)
+  const isSel = h => h === state.sel || state.group.includes(h);
+  function selectGroup(hs) {
+    if (hs.length === 1) { state.sel = hs[0]; state.group = []; } else { state.sel = null; state.group = hs; }
+    draw();
+  }
+  function setGroupKeep(keep) {
+    const it = cur(); if (!it) return;
+    state.group.forEach(h => { h.keep = keep; h.manual = true; });
+    it.reviewed = false; draw();
+  }
+  $('groupCover').onclick = () => setGroupKeep(false);
+  $('groupShow').onclick = () => setGroupKeep(true);
+  $('groupClear').onclick = () => { state.group = []; draw(); };
   let facesShown = '';
   function renderFaces() {
     const it = cur(), ok = loaded(it), hs = ok ? handlesOf(it) : [], busy = !!(it && PENDING.includes(it.status));
@@ -183,30 +197,37 @@
     $('faceAll').checked = hs.length > 0 && covered === hs.length;
     $('faceAll').indeterminate = covered > 0 && covered < hs.length;
     $('faceCount').textContent = hs.length ? `${covered} de ${hs.length} cubiertas` : '';
+    const g = state.group.length;
+    $('groupTools').hidden = g < 2;
+    $('groupCount').textContent = `${g} caras seleccionadas`;
     $('faceListNote').textContent = !it ? 'Sube un archivo para ver sus caras.'
       : busy ? (it.kind === 'video' ? 'Buscando las caras del video…' : 'Buscando caras…')
       : !hs.length ? 'No encontramos caras. Si hay alguna, tócala en la imagen para cubrirla.'
-      : 'Un clic muestra la cara en la imagen; doble clic la cubre o la deja visible.';
+      : 'Un clic muestra la cara en la imagen; doble clic la cubre o la deja visible. Para elegir varias, mantén el clic y arrastra un cuadrado.';
     const box = $('faceList');
-    const key = JSON.stringify([it && it.id, hs.map(h => [h.fid = h.fid || ++uid, h.keep, h === state.sel, thumbOf(it, h).length])]);
+    const key = JSON.stringify([it && it.id, hs.map(h => [h.fid = h.fid || ++uid, h.keep, isSel(h), thumbOf(it, h).length])]);
     if (key === facesShown) return;
     facesShown = key; box.innerHTML = '';
     hs.forEach((h, i) => {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'face-item';
       b.setAttribute('aria-pressed', String(!h.keep));
-      if (h === state.sel) b.classList.add('sel');
+      if (isSel(h)) b.classList.add('sel');
       const label = `Cara ${i + 1}: ${h.keep ? 'visible' : 'cubierta'}`;
       b.setAttribute('aria-label', label + '. Un toque la muestra; doble toque ' + (h.keep ? 'la cubre' : 'la deja visible')); b.title = label;
       const url = thumbOf(it, h);
-      b.innerHTML = `<span class="fi-pic">${url ? `<img alt="" src="${url}">` : ''}<span class="fi-mk" aria-hidden="true">${h.keep ? '' : '✓'}</span></span><span class="fi-txt">${h.keep ? 'Visible' : 'Cubierta'}</span>`;
+      b.innerHTML = `<span class="fi-pic">${url ? `<img alt="" draggable="false" src="${url}">` : ''}<span class="fi-mk" aria-hidden="true">${h.keep ? '' : '✓'}</span></span><span class="fi-txt">${h.keep ? 'Visible' : 'Cubierta'}</span>`;
       // One click: show that face (selected in the image; in a video, at the moment of its picture).
       // Two clicks in a row on the same face: cover it or leave it visible. Timed by hand, so a
       // double tap on a phone works too (the list is drawn again after the first click).
+      // In a group of selected faces, a double click changes the whole group
       b.onclick = () => {
+        if (listDrag.done) { listDrag.done = false; return; }
         const now = performance.now(), twice = lastPick.h === h && now - lastPick.t < 400;
-        lastPick = { h: twice ? null : h, t: now };
+        const group = lastPick.group || [];
+        lastPick = { h: twice ? null : h, t: now, group: state.group.slice() };
+        if (twice && group.length > 1 && group.includes(h)) { state.group = group; return setGroupKeep(!h.keep); }
         if (twice) return setKeep(it, h, !h.keep);
-        state.sel = h;
+        state.sel = h; state.group = [];
         if (it.kind === 'video') { ev.pause(); if (h.thumbT != null && !h.static) ev.currentTime = h.thumbT; }
         draw();
       };
@@ -216,7 +237,41 @@
     const sel = box.querySelector('.sel');
     if (sel && (sel.offsetTop < box.scrollTop || sel.offsetTop + sel.offsetHeight > box.scrollTop + box.clientHeight)) box.scrollTop = sel.offsetTop - 8;
   }
-  let lastPick = { h: null, t: 0 };
+  let lastPick = { h: null, t: 0, group: [] };
+  // Square drawn over the list with the mouse (on a phone, dragging scrolls the list instead)
+  const listDrag = { done: false };
+  (() => {
+    const box = $('faceList'); let m = null;
+    box.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'touch' || e.button !== 0) return;
+      const r = box.getBoundingClientRect();
+      m = { id: e.pointerId, cx: e.clientX, cy: e.clientY, x: e.clientX - r.left + box.scrollLeft, y: e.clientY - r.top + box.scrollTop, on: false };
+    });
+    box.addEventListener('pointermove', e => {
+      if (!m) return;
+      if (!m.on && Math.hypot(e.clientX - m.cx, e.clientY - m.cy) > 6) {
+        m.on = true; box.setPointerCapture(m.id);
+        m.el = document.createElement('div'); m.el.className = 'marquee'; box.appendChild(m.el);
+      }
+      if (!m.on) return;
+      e.preventDefault();
+      const r = box.getBoundingClientRect(), x = e.clientX - r.left + box.scrollLeft, y = e.clientY - r.top + box.scrollTop;
+      Object.assign(m.el.style, { left: Math.min(x, m.x) + 'px', top: Math.min(y, m.y) + 'px', width: Math.abs(x - m.x) + 'px', height: Math.abs(y - m.y) + 'px' });
+    });
+    const end = () => {
+      if (!m) return;
+      const d = m; m = null;
+      if (!d.on) return;
+      const q = d.el.getBoundingClientRect(); d.el.remove();
+      const it = cur(), hs = it ? handlesOf(it) : [];
+      const inside = [...box.querySelectorAll('.face-item')].map((b, i) => [b.getBoundingClientRect(), hs[i]])
+        .filter(([b, h]) => h && b.right > q.left && b.left < q.right && b.bottom > q.top && b.top < q.bottom).map(([, h]) => h);
+      listDrag.done = true; setTimeout(() => { listDrag.done = false; }, 0);
+      selectGroup(inside);
+    };
+    box.addEventListener('pointerup', end);
+    box.addEventListener('pointercancel', () => { if (m && m.el) m.el.remove(); m = null; });
+  })();
   $('faceAll').onchange = e => {
     const it = cur(); if (!loaded(it)) return;
     handlesOf(it).forEach(h => { h.keep = !e.target.checked; h.manual = true; });
@@ -605,7 +660,7 @@
       } else if (st.mode === 'blur') drawBlur(c, it, m, src);
       else if (st.mode === 'pixel') drawPixel(c, m, st.intensity);
       else drawSticker(c, m, st);
-      if (withUI && m.h === state.sel) {
+      if (withUI && isSel(m.h)) {
         const lw = Math.max(3, it.w / 260), sm = { ...m, r: m.r * (st.mode === 'sticker' ? 1.08 : 1) + lw };
         c.save(); c.lineWidth = lw * 2.2; c.strokeStyle = 'rgba(0,0,128,.55)'; ellipse(c, sm); c.stroke();
         c.lineWidth = lw; c.setLineDash([lw * 4, lw * 3]); c.strokeStyle = '#FFD700'; ellipse(c, sm); c.stroke();
@@ -662,19 +717,36 @@
     const it = cur(); if (!loaded(it)) return;
     if (it.kind === 'video') { if (ev.dataset.id === String(it.id) && ev.readyState >= 2) render(ctx, it, true, ev, t == null ? ev.currentTime : t); }
     else render(ctx, it, true, it.img, 0);
+    placePop(it, it.kind === 'video' ? (t == null ? ev.currentTime : t) : 0);
   }
+  // The size control of the selected covered face sits right under its mask (above it when
+  // there is no room below), so it follows the face while the video moves
+  function placePop(it, t) {
+    const pop = $('maskPop'), h = state.sel;
+    const m = h && !h.keep ? masksOf(it, t).find(x => x.h === h) : null;
+    if (!m || !canvas.clientWidth) { pop.hidden = true; return; }
+    pop.hidden = false;
+    $('remove').hidden = !!h.auto; // detected faces are left visible from the list, not removed
+    const k = canvas.clientWidth / canvas.width, ry = m.r * 1.2 * (it.style.mode === 'sticker' ? 1.08 : 1);
+    const wrap = $('canvasWrap'), pw = pop.offsetWidth, ph = pop.offsetHeight;
+    const left = Math.min(Math.max(canvas.offsetLeft + m.x * k, pw / 2 + 4), wrap.clientWidth - pw / 2 - 4);
+    let top = canvas.offsetTop + (m.y + ry) * k + 10;
+    if (top + ph > canvas.offsetTop + canvas.clientHeight) top = Math.max(canvas.offsetTop + 4, canvas.offsetTop + (m.y - ry) * k - 10 - ph);
+    pop.style.left = left + 'px'; pop.style.top = top + 'px';
+  }
+  window.addEventListener('resize', () => { const it = cur(); if (loaded(it)) paint(); });
   function draw() {
     const it = cur();
     if (loaded(it)) {
       paint();
       const sel = handlesOf(it).includes(state.sel) ? state.sel : null;
       if (!sel) state.sel = null;
-      $('selTools').classList.toggle('on', !!sel);
+      state.group = state.group.filter(h => handlesOf(it).includes(h));
       if (sel) {
         $('size').value = Math.round(it.kind === 'video' ? sel.scale * 100 : sel.r / baseR(it) * 100);
         $('sizeOut').textContent = $('size').value + '%';
-        $('toggleKeep').textContent = sel.keep ? 'Cubrir esta cara' : 'Dejar esta cara visible';
       }
+      placePop(it, nowOf(it));
       $('hint').hidden = handlesOf(it).length > 0 || it.status === 'detecting' || it.status === 'queued';
     }
     refresh();
@@ -764,7 +836,7 @@
     $('clear').disabled = !ok;
     $('count').textContent = ok ? handlesOf(it).filter(m => !m.keep).length : '–';
     $('legend').hidden = !(ok && handlesOf(it).some(m => m.keep));
-    if (!ok) $('selTools').classList.remove('on');
+    if (!ok) $('maskPop').hidden = true;
     const note = $('facesNote');
     if (flash) { note.className = 'note warn'; note.textContent = flash; }
     else if (isVid && it.status === 'detecting') {
@@ -820,24 +892,36 @@
   const toCanvas = e => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height }; };
   const nowOf = it => (it.kind === 'video' ? ev.currentTime : 0);
   const hit = (masks, p) => { for (let i = masks.length - 1; i >= 0; i--) { const m = masks[i]; const k = S().mode === 'sticker' ? 1.08 : 1; if (((p.x - m.x) / (m.r * k)) ** 2 + ((p.y - m.y) / (m.r * 1.2 * k)) ** 2 <= 1) return m.h; } return null; };
-  let drag = null;
+  // Pressing where there is no mask: a click adds a mask there; holding and dragging draws a
+  // square, and the faces inside it are selected together
+  let drag = null, square = null;
   canvas.addEventListener('pointerdown', e => {
     const it = cur(); if (!loaded(it)) return;
     flash = '';
     if (it.kind === 'video') ev.pause();
-    const p = toCanvas(e); let h = hit(masksOf(it, nowOf(it)), p);
-    if (!h) {
-      if (it.kind === 'video') { h = { static: true, keys: [{ t: 0, x: p.x, y: p.y, r: baseR(it) }], keep: false, dx: 0, dy: 0, scale: 1 }; it.tracks.push(h); }
-      else { h = { x: p.x, y: p.y, r: baseR(it), keep: false }; it.masks.push(h); }
-      it.reviewed = false;
-    }
-    state.sel = h;
+    const p = toCanvas(e), h = hit(masksOf(it, nowOf(it)), p);
+    canvas.setPointerCapture(e.pointerId);
+    if (!h) { square = { p, q: p, cx: e.clientX, cy: e.clientY, on: false }; return; }
+    state.sel = h; state.group = [];
     drag = it.kind === 'video' ? { p, ox: h.dx, oy: h.dy } : { p, ox: h.x, oy: h.y };
-    canvas.setPointerCapture(e.pointerId); draw();
+    draw();
   });
+  function drawSquare(sq) {
+    const it = cur(), lw = Math.max(2, it.w / 400);
+    const x = Math.min(sq.p.x, sq.q.x), y = Math.min(sq.p.y, sq.q.y), w = Math.abs(sq.q.x - sq.p.x), h = Math.abs(sq.q.y - sq.p.y);
+    ctx.save(); ctx.fillStyle = 'rgba(255,215,0,.18)'; ctx.fillRect(x, y, w, h);
+    ctx.lineWidth = lw; ctx.setLineDash([lw * 4, lw * 3]); ctx.strokeStyle = '#FFD700'; ctx.strokeRect(x, y, w, h);
+    ctx.restore();
+  }
   canvas.addEventListener('pointermove', e => {
     const it = cur(); if (!loaded(it)) return;
     const p = toCanvas(e);
+    if (square) {
+      square.q = p;
+      if (!square.on && Math.hypot(e.clientX - square.cx, e.clientY - square.cy) > 6) square.on = true;
+      if (square.on) { paint(); drawSquare(square); }
+      return;
+    }
     if (drag && state.sel) {
       const nx = drag.ox + p.x - drag.p.x, ny = drag.oy + p.y - drag.p.y;
       if (it.kind === 'video') { state.sel.dx = nx; state.sel.dy = ny; } else { state.sel.x = nx; state.sel.y = ny; }
@@ -845,21 +929,42 @@
     } else canvas.style.cursor = hit(masksOf(it, nowOf(it)), p) ? 'move' : 'crosshair';
   });
   // A fixed video mask that was moved gets a new picture in the list
-  canvas.addEventListener('pointerup', () => { if (drag && state.sel && state.sel.static) state.sel.thumbUrl = null; drag = null; refresh(); });
+  canvas.addEventListener('pointerup', () => {
+    const it = cur();
+    if (square && loaded(it)) {
+      const sq = square; square = null;
+      if (sq.on) {
+        const x0 = Math.min(sq.p.x, sq.q.x), x1 = Math.max(sq.p.x, sq.q.x), y0 = Math.min(sq.p.y, sq.q.y), y1 = Math.max(sq.p.y, sq.q.y);
+        return selectGroup(masksOf(it, nowOf(it)).filter(m => m.x >= x0 && m.x <= x1 && m.y >= y0 && m.y <= y1).map(m => m.h));
+      }
+      // A click: a new mask there
+      const p = sq.p; let h;
+      if (it.kind === 'video') { h = { static: true, keys: [{ t: 0, x: p.x, y: p.y, r: baseR(it) }], keep: false, dx: 0, dy: 0, scale: 1 }; it.tracks.push(h); }
+      else { h = { x: p.x, y: p.y, r: baseR(it), keep: false }; it.masks.push(h); }
+      it.reviewed = false; state.sel = h; state.group = []; draw();
+      return;
+    }
+    if (drag && state.sel && state.sel.static) state.sel.thumbUrl = null;
+    drag = null; refresh();
+  });
+  canvas.addEventListener('pointercancel', () => { square = null; drag = null; paint(); });
 
   $('size').oninput = e => {
     const it = cur(), m = state.sel; if (!it || !m) return;
     if (it.kind === 'video') { m.scale = (+e.target.value) / 100; if (m.static) m.thumbUrl = null; } else m.r = baseR(it) * (+e.target.value) / 100;
     it.reviewed = false; draw();
   };
-  $('toggleKeep').onclick = () => { const it = cur(); if (it && state.sel) setKeep(it, state.sel, !state.sel.keep); };
   $('remove').onclick = () => {
     const it = cur(); if (!it || !state.sel) return;
     if (it.kind === 'video') it.tracks = it.tracks.filter(t => t !== state.sel); else it.masks = it.masks.filter(m => m !== state.sel);
     it.reviewed = false; state.sel = null; draw();
   };
   $('clear').onclick = () => { const it = cur(); if (!it) return; if (it.kind === 'video') it.tracks = []; else it.masks = []; it.reviewed = false; state.sel = null; draw(); };
-  document.addEventListener('keydown', e => { if ((e.key === 'Delete' || e.key === 'Backspace') && state.sel && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) $('remove').click(); });
+  document.addEventListener('keydown', e => {
+    if (/INPUT|TEXTAREA/.test(document.activeElement.tagName) || (dlg && dlg.open)) return;
+    if ((e.key === 'Delete' || e.key === 'Backspace') && state.sel && !state.sel.auto) $('remove').click();
+    if (e.key === 'Escape' && (state.group.length || state.sel)) { state.group = []; state.sel = null; draw(); }
+  });
 
   /* ---------- Export ---------- */
   function renderToBlob(it) {
