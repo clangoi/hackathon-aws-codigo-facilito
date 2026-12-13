@@ -49,3 +49,39 @@ test('a face that jumps far away is a different track', () => {
   const frames = [{ t: 0, compared: false, faces: [face(100, 100)] }, { t: 1, compared: false, faces: [face(900, 600)] }];
   assert.strictEqual(T.build(frames).length, 2);
 });
+
+test('a face moving fast with nobody near stays one track and is covered in between', () => {
+  // 50 px per sample with r = 20: farther than the strict link, but nothing else is near
+  const frames = [0, 1, 2, 3].map(t => ({ t, compared: false, faces: [face(100 + 50 * t, 100), face(900, 500)] }));
+  const tracks = T.build(frames);
+  assert.strictEqual(tracks.length, 2);
+  const p = T.at(tracks.find(tr => tr.keys[0].x === 100).keys, 1.5, 1);
+  assert.ok(Math.abs(p.x - 175) < 1e-9);
+});
+
+test('in a crowd, a track that lost its face does not take a neighbour', () => {
+  // A row of faces 45 px apart (r = 20). Face 0 is missed at t=1; at t=2 it is back.
+  const xs = [100, 145, 190, 235];
+  const frames = [0, 1, 2].map(t => ({ t, compared: false, faces: xs.filter((x, i) => !(t === 1 && i === 0)).map(x => face(x, 100)) }));
+  const tracks = T.build(frames);
+  assert.strictEqual(tracks.length, 4);
+  tracks.forEach(tr => assert.ok(tr.keys.every(k => k.x === tr.keys[0].x), 'each track stays on its own face'));
+  const first = tracks.find(tr => tr.keys[0].x === 100);
+  assert.strictEqual(first.keys.length, 2);
+  assert.ok(T.at(first.keys, 1, 1)); // covered while it was missed
+});
+
+test('a long jump is not taken when another face is close to it', () => {
+  // The track at x=100 could reach x=160, but a second face at x=170 makes it ambiguous
+  const frames = [
+    { t: 0, compared: false, faces: [face(100, 100)] },
+    { t: 1, compared: false, faces: [face(160, 100), face(170, 100)] },
+  ];
+  assert.strictEqual(T.build(frames).length, 3);
+});
+
+test('between samples the mask keeps the larger size', () => {
+  const frames = [{ t: 0, compared: false, faces: [face(100, 100, 30)] }, { t: 1, compared: false, faces: [face(100, 100, 20)] }];
+  const p = T.at(T.build(frames)[0].keys, 0.9, 1);
+  assert.ok(p.r >= 30);
+});

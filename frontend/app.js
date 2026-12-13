@@ -314,7 +314,8 @@
   function seekTo(v, t) {
     return new Promise(res => {
       let done = false;
-      const fin = () => { if (done) return; done = true; v.removeEventListener('seeked', onSeek); res(); };
+      // Resolves with the time of the frame really shown, when the browser tells it
+      const fin = (_, meta) => { if (done) return; done = true; v.removeEventListener('seeked', onSeek); res(meta ? meta.mediaTime : v.currentTime); };
       // After "seeked", wait until the new frame is really decoded (or a short timeout)
       const onSeek = () => { if (v.requestVideoFrameCallback) { v.requestVideoFrameCallback(fin); setTimeout(fin, 300); } else fin(); };
       v.addEventListener('seeked', onSeek);
@@ -344,8 +345,10 @@
       let done = 0, failed = 0, daily = false;
       for (let i = 0; i < n; i++) {
         if (stale()) return;
-        const t = Math.min(i * step, Math.max(0, item.duration - 0.05));
-        await seekTo(v, t);
+        const target = Math.min(i * step, Math.max(0, item.duration - 0.05));
+        const shown = await seekTo(v, target);
+        // The faces belong to the frame on screen, which can start a little before the target
+        const t = Number.isFinite(shown) && Math.abs(shown - target) < step / 2 ? shown : target;
         cx.drawImage(v, 0, 0, item.w, item.h);
         const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
         // Comparing with the references in every frame would multiply the cost: every few frames is enough
@@ -476,18 +479,20 @@
   $('vplay').onclick = () => { if (ev.paused) { if (ev.ended) ev.currentTime = 0; ev.play().catch(() => {}); } else ev.pause(); };
   $('vseek').oninput = e => { const it = cur(); if (!it || !it.duration) return; seeking = true; ev.currentTime = it.duration * (+e.target.value) / 1000; };
   $('vseek').onchange = () => { seeking = false; };
-  function playLoop() {
+  // With requestVideoFrameCallback, masks use the time of the frame on screen (mediaTime):
+  // currentTime can be ahead of it, and the masks would then run ahead of the faces.
+  function playLoop(_, meta) {
     if (ev.paused || ev.ended) return;
-    paint(); updateBar();
+    paint(meta && meta.mediaTime); updateBar();
     ev.requestVideoFrameCallback ? ev.requestVideoFrameCallback(playLoop) : requestAnimationFrame(playLoop);
   }
   ev.addEventListener('play', () => { updateBar(); playLoop(); });
   ['pause', 'ended', 'seeked', 'loadeddata'].forEach(e => ev.addEventListener(e, () => { paint(); updateBar(); }));
 
   // Only the picture: cheap enough to run on every video frame
-  function paint() {
+  function paint(t) {
     const it = cur(); if (!loaded(it)) return;
-    if (it.kind === 'video') { if (ev.dataset.id === String(it.id) && ev.readyState >= 2) render(ctx, it, true, ev, ev.currentTime); }
+    if (it.kind === 'video') { if (ev.dataset.id === String(it.id) && ev.readyState >= 2) render(ctx, it, true, ev, t == null ? ev.currentTime : t); }
     else render(ctx, it, true, it.img, 0);
   }
   function draw() {
