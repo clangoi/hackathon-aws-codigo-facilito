@@ -142,8 +142,12 @@
   .canvas-wrap{position:relative;max-width:100%;display:none}
   .canvas-wrap.on{display:block}
   #canvas{display:block;max-width:100%;max-height:72vh;border-radius:8px;cursor:crosshair;touch-action:none;box-shadow:0 0 0 1px var(--rule)}
-  #video{display:none;max-width:100%;max-height:72vh;border-radius:8px}
-  #video.on{display:block}
+  #video{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
+  .vbar{display:flex;align-items:center;gap:10px;margin-top:10px}
+  .vplay{flex:none;width:36px;height:36px;border-radius:50%;border:0;background:var(--blue);color:var(--white);font:700 13px/1 var(--body);cursor:pointer}
+  .vplay:hover{background:#00005A}
+  .vbar input[type=range]{flex:1;accent-color:var(--blue)}
+  .vtime{flex:none;font:600 12.5px/1 var(--mono);color:var(--muted);min-width:84px;text-align:right}
   .hint{position:absolute;left:24px;right:24px;bottom:24px;display:flex;justify-content:center;pointer-events:none}
   .hint span{background:var(--blue);color:var(--white);font-size:13.5px;font-weight:600;padding:8px 14px;border-radius:999px;box-shadow:0 6px 18px rgba(0,0,128,.25)}
 
@@ -241,7 +245,8 @@
     .stage{min-height:0;padding:16px;gap:12px}
     .editor{min-height:0}
     .drop{min-height:0}
-    #canvas,#video{max-height:max(200px,calc(100vh - 360px))}
+    #canvas{max-height:max(200px,calc(100vh - 360px))}
+    .canvas-wrap:has(.vbar:not([hidden])) #canvas{max-height:max(180px,calc(100vh - 410px))}
     .panel{overflow-y:auto;min-height:0}
   }
 </style>
@@ -302,8 +307,14 @@
             </label>
             <div class="canvas-wrap" id="canvasWrap">
               <canvas id="canvas" aria-label="Vista previa. Haz clic sobre un rostro para cubrirlo."></canvas>
+              <div class="vbar" id="vbar" hidden>
+                <button type="button" class="vplay" id="vplay" aria-label="Reproducir">▶</button>
+                <input type="range" id="vseek" min="0" max="1000" value="0" aria-label="Posición del video">
+                <span class="vtime" id="vtime">0:00 / 0:00</span>
+              </div>
             </div>
-            <video id="video" controls playsinline muted></video>
+            <!-- Source of the video preview: hidden, its frames are drawn on the canvas with the masks -->
+            <video id="video" playsinline muted aria-hidden="true"></video>
             <p class="loading" id="loadingMsg" hidden>Cargando archivo…</p>
             <div class="hint" id="hint" hidden><span>Toca un rostro para cubrirlo</span></div>
           </div>
@@ -424,6 +435,7 @@
   </div>
 </footer>
 
+<script src="video-tracks.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -24,7 +24,12 @@
   /* ---------- State ----------
      Mask style (mode, intensity, sticker) is shared by every file; masks are per file. */
   const MAX_FILES = 50, DETECT_CONCURRENCY = 3, MAX_SIDE = 2400;
-  const state = { mode: 'blur', intensity: 80, sticker: EMOJIS[1], customSticker: null, items: [], current: null, selected: -1, cover: 'all', refs: [] };
+  // Videos: the browser samples frames, the backend finds faces in them, video-tracks.js follows
+  // each face between samples. The video file itself is never uploaded.
+  const MAX_VIDEO_SECONDS = 180, MAX_SAMPLES = 180, MIN_STEP = 0.5, VIDEO_SIDE = 1280, REF_EVERY = 3;
+  const Tracks = window.ResguardoTracks;
+  // sel: the selected mask (photo) or track (video), or null
+  const state = { mode: 'blur', intensity: 80, sticker: EMOJIS[1], customSticker: null, items: [], current: null, sel: null, cover: 'all', refs: [] };
   const MAX_REFS = 10;
   const $ = id => document.getElementById(id);
   const canvas = $('canvas'), ctx = canvas.getContext('2d');
@@ -91,7 +96,7 @@
     state.cover = b.dataset.cover;
     document.querySelectorAll('[data-cover]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
     $('refField').hidden = state.cover !== 'except';
-    if (state.cover === 'all') state.items.forEach(it => it.masks.forEach(m => { if (m.auto) m.keep = false; }));
+    if (state.cover === 'all') state.items.forEach(it => [...it.masks, ...(it.tracks || [])].forEach(m => { if (m.auto) m.keep = false; }));
     redetectAll();
   });
   $('refFile').onchange = async e => {
@@ -139,7 +144,9 @@
   }
   renderRefs();
   const usingRefs = () => state.cover === 'except' && state.refs.length > 0;
-  function redetectAll() { state.items.forEach(it => { if (it.img) enqueueDetect(it); }); refresh(); }
+  const loaded = it => !!(it && (it.img || (it.kind === 'video' && it.w)));
+  function redetectAll() { state.items.forEach(it => { if (loaded(it)) enqueueDetect(it); }); refresh(); }
+
 
   /* ---------- Loading many files ---------- */
   const drop = $('drop'), stage = $('stage');
@@ -147,6 +154,21 @@
   ['dragleave','drop'].forEach(ev => stage.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); const add = $('thumbs').querySelector('.add'); if (add) add.classList.remove('over'); }));
   stage.addEventListener('drop', e => addFiles(e.dataTransfer.files));
   $('file').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+
+  // Hidden <video> elements must be in the page: some browsers don't decode frames otherwise
+  function hiddenVideo(src) {
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    v.style.cssText = 'position:fixed;left:-20px;top:0;width:1px;height:1px;opacity:0;pointer-events:none';
+    v.src = src; document.body.appendChild(v);
+    return v;
+  }
+  function dropVideo(v) { if (!v) return; v.pause(); v.removeAttribute('src'); v.load(); v.remove(); }
+  const once = (el, ev, ms = 8000) => new Promise((res, rej) => {
+    const t = setTimeout(() => { el.removeEventListener(ev, ok); rej(new Error('timeout ' + ev)); }, ms);
+    function ok() { clearTimeout(t); res(); }
+    el.addEventListener(ev, ok, { once: true });
+  });
 
   let flash = '';
   function addFiles(fileList) {
@@ -157,7 +179,7 @@
     accepted.forEach(file => {
       const item = { id: ++uid, name: file.name, kind: file.type.startsWith('video/') ? 'video' : 'image', url: URL.createObjectURL(file), masks: [], status: 'loading', note: '', warn: false, token: 0 };
       state.items.push(item);
-      if (item.kind === 'video') { item.status = 'video'; return; }
+      if (item.kind === 'video') return loadVideo(item);
       const img = new Image();
       img.onload = () => {
         if (item.removed) return;
@@ -173,30 +195,66 @@
     showItem();
   }
 
+  function loadVideo(item) {
+    const v = item.av = hiddenVideo(item.url);
+    item.tracks = [];
+    v.onloadedmetadata = () => {
+      if (item.removed) return;
+      if (!v.videoWidth || !isFinite(v.duration)) { item.status = 'broken'; refresh(); showItemIfCurrent(item); return; }
+      if (v.duration > MAX_VIDEO_SECONDS) { item.status = 'toolong'; refresh(); showItemIfCurrent(item); return; }
+      // Even sizes: video encoders need them
+      const k = Math.min(1, VIDEO_SIDE / Math.max(v.videoWidth, v.videoHeight));
+      Object.assign(item, { w: Math.round(v.videoWidth * k / 2) * 2, h: Math.round(v.videoHeight * k / 2) * 2, duration: v.duration });
+      enqueueDetect(item);
+      showItemIfCurrent(item);
+    };
+    v.onerror = () => { if (!item.removed) { item.status = 'broken'; refresh(); showItemIfCurrent(item); } };
+  }
+  const showItemIfCurrent = item => { if (state.current === item.id) showItem(); };
+
   function removeItem(id) {
     const i = state.items.findIndex(it => it.id === id); if (i < 0) return;
     const [it] = state.items.splice(i, 1);
-    it.removed = true; URL.revokeObjectURL(it.url);
-    if (state.current === id) { const next = state.items[i] || state.items[i - 1]; state.current = next ? next.id : null; state.selected = -1; }
+    it.removed = true; URL.revokeObjectURL(it.url); dropVideo(it.av);
+    if (state.current === id) { const next = state.items[i] || state.items[i - 1]; state.current = next ? next.id : null; state.sel = null; }
     showItem();
   }
 
   /* ---------- Detection: done by the backend, several files at the same time ----------
-     Sends a clean copy of each image (no masks, no EXIF/GPS: re-encoded from a canvas)
-     to POST {API_URL}/detect-faces and expects { faces: [{ x, y, width, height }] } in the
-     pixel coordinates of the image that was sent. The backend must not store the file. */
+     Sends a clean copy of each image or video frame (no masks, no EXIF/GPS: re-encoded from a
+     canvas) to POST {API_URL}/detect-faces and expects { faces: [{ x, y, width, height }] } in
+     the pixel coordinates of the image that was sent. The backend must not store the file. */
   // Local backend while developing on this computer; the AWS Lambda backend everywhere else.
   // window.RESGUARDO_API_URL overrides both.
   const LOCAL = location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname);
   const API_URL = (window.RESGUARDO_API_URL
     || (LOCAL ? 'http://localhost:8000' : 'https://yr7l5pqb4vxhxvfru23podzzke0zsgim.lambda-url.us-east-2.on.aws')).replace(/\/$/, '');
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  async function postDetect(blob, refs) {
+    const form = new FormData(); form.append('file', blob, 'imagen.jpg');
+    refs.forEach((r, i) => form.append('references', r.blob, `referencia-${i + 1}.jpg`));
+    for (let attempt = 0; ; attempt++) {
+      const resp = await fetch(API_URL + '/detect-faces', { method: 'POST', body: form });
+      // 429: too many requests at once (Lambda's limit). Wait and try again.
+      if (resp.status === 429 && attempt < 4) { await sleep(700 * 2 ** attempt); continue; }
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      return resp.json();
+    }
+  }
+  const toBox = (b, pad) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2, r: Math.max(b.width / 2, b.height / 2.4) * pad, match: b.match === true });
+  function markRefs(refs, withoutFace) {
+    let changed = false;
+    refs.forEach((r, i) => { const bad = withoutFace.has(i); if (r.bad !== bad) { r.bad = bad; changed = true; } });
+    if (changed) renderRefs();
+  }
+
   const queue = []; let active = 0;
   function enqueueDetect(item) { item.status = 'queued'; item.token++; queue.push(item); pump(); refresh(); }
   function pump() {
     while (active < DETECT_CONCURRENCY && queue.length) {
       const it = queue.shift(); if (it.removed) continue;
       active++;
-      detectItem(it).finally(() => { active--; pump(); refresh(); });
+      (it.kind === 'video' ? analyzeVideo(it) : detectItem(it)).finally(() => { active--; pump(); refresh(); });
     }
   }
   async function detectItem(item) {
@@ -206,19 +264,12 @@
       const clean = document.createElement('canvas'); clean.width = item.w; clean.height = item.h;
       clean.getContext('2d').drawImage(item.img, 0, 0, item.w, item.h);
       const blob = await new Promise(res => clean.toBlob(res, 'image/jpeg', 0.92));
-      const form = new FormData(); form.append('file', blob, 'imagen.jpg');
       const refs = usingRefs() ? state.refs.slice() : [];
-      refs.forEach((r, i) => form.append('references', r.blob, `referencia-${i + 1}.jpg`));
-      const resp = await fetch(API_URL + '/detect-faces', { method: 'POST', body: form });
-      if (!resp.ok) throw new Error('HTTP ' + resp.status);
-      const { faces = [], references_without_face = [] } = await resp.json();
+      const { faces = [], references_without_face = [] } = await postDetect(blob, refs);
       if (item.removed || token !== item.token) return;
-      // Mark reference photos where the backend found no face
-      let refsChanged = false;
-      refs.forEach((r, i) => { const bad = references_without_face.includes(i); if (r.bad !== bad) { r.bad = bad; refsChanged = true; } });
-      if (refsChanged) renderRefs();
+      if (refs.length) markRefs(refs, new Set(references_without_face));
       item.masks = item.masks.filter(m => !m.auto); // re-detecting replaces earlier automatic masks
-      faces.forEach(b => item.masks.push({ auto: true, keep: refs.length > 0 && b.match === true, x: b.x + b.width / 2, y: b.y + b.height / 2, r: Math.max(b.width / 2, b.height / 2.4) * 1.15 }));
+      faces.forEach(b => { const f = toBox(b, 1.15); item.masks.push({ auto: true, keep: refs.length > 0 && f.match, x: f.x, y: f.y, r: f.r }); });
       const kept = item.masks.filter(m => m.keep).length;
       item.status = 'ready'; item.warn = false;
       if (!faces.length) item.note = 'No encontramos rostros. Puedes marcarlos a mano con un clic.';
@@ -231,26 +282,110 @@
     }
     if (cur() === item) draw();
   }
-  $('detect').onclick = () => { const it = cur(); if (it && it.img) enqueueDetect(it); };
+
+  /* ---------- Videos: sample frames, detect faces in them, follow each face ---------- */
+  function seekTo(v, t) {
+    return new Promise(res => {
+      let done = false;
+      const fin = () => { if (done) return; done = true; v.removeEventListener('seeked', onSeek); res(); };
+      // After "seeked", wait until the new frame is really decoded (or a short timeout)
+      const onSeek = () => { if (v.requestVideoFrameCallback) { v.requestVideoFrameCallback(fin); setTimeout(fin, 300); } else fin(); };
+      v.addEventListener('seeked', onSeek);
+      setTimeout(fin, 5000);
+      if (Math.abs(v.currentTime - t) < 1e-3 && v.readyState >= 2) onSeek(); else v.currentTime = t;
+    });
+  }
+  async function analyzeVideo(item) {
+    // One analysis at a time per video: they share the same hidden <video> to seek in
+    const prev = item.running; let release;
+    item.running = new Promise(r => { release = r; });
+    try { await prev; return await analyzeVideoNow(item); } finally { release(); }
+  }
+  async function analyzeVideoNow(item) {
+    const token = item.token, v = item.av, stale = () => item.removed || token !== item.token;
+    if (stale()) return;
+    item.status = 'detecting'; item.progress = 0; item.warn = false; refresh();
+    try {
+      if (v.readyState < 2) await once(v, 'loadeddata');
+      // Samples at 0, step, 2·step… : every half second, fewer per second in long videos
+      const n = Math.max(1, Math.min(MAX_SAMPLES, Math.ceil(item.duration / MIN_STEP)));
+      const step = item.duration / n;
+      const refs = usingRefs() ? state.refs.slice() : [];
+      const c = document.createElement('canvas'); c.width = item.w; c.height = item.h;
+      const cx = c.getContext('2d');
+      const frames = new Array(n), inflight = new Set(), noFace = new Set();
+      let done = 0, failed = 0;
+      for (let i = 0; i < n; i++) {
+        if (stale()) return;
+        const t = Math.min(i * step, Math.max(0, item.duration - 0.05));
+        await seekTo(v, t);
+        cx.drawImage(v, 0, 0, item.w, item.h);
+        const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+        // Comparing with the references in every frame would multiply the cost: every few frames is enough
+        const useRefs = refs.length && i % REF_EVERY === 0 ? refs : [];
+        const p = postDetect(blob, useRefs)
+          .then(({ faces = [], references_without_face = [] }) => {
+            frames[i] = { t, compared: useRefs.length > 0, faces: faces.map(b => toBox(b, 1.25)) };
+            references_without_face.forEach(j => noFace.add(j));
+          })
+          .catch(() => { failed++; frames[i] = { t, compared: false, faces: [] }; })
+          .finally(() => { inflight.delete(p); done++; if (!stale()) { item.progress = done / n; refresh(); } });
+        inflight.add(p);
+        if (inflight.size >= DETECT_CONCURRENCY) await Promise.race(inflight);
+      }
+      await Promise.all(inflight);
+      if (stale()) return;
+      if (failed === n) throw new Error('no frame analyzed');
+      if (refs.length) markRefs(refs, noFace);
+      item.step = step;
+      item.tracks = item.tracks.filter(t => !t.auto).concat(
+        Tracks.build(frames).map(tr => ({ auto: true, keys: tr.keys, keep: refs.length > 0 && tr.keep, dx: 0, dy: 0, scale: 1 })));
+      const auto = item.tracks.filter(t => t.auto), kept = auto.filter(t => t.keep).length;
+      item.status = 'ready'; item.warn = failed > 0;
+      item.note = (auto.length
+        ? `Encontramos ${auto.length} rostro${auto.length === 1 ? '' : 's'} en el video` + (kept ? ` y dejamos ${kept} visible${kept === 1 ? '' : 's'}` : '') + '. Reproduce el video para revisar que las máscaras sigan cada cara.'
+        : 'No encontramos rostros en el video. Puedes agregar una máscara fija con un clic.')
+        + (failed ? ` No pudimos analizar ${failed} de ${n} momentos del video: revísalo con atención antes de descargar.` : '');
+    } catch (_) {
+      if (stale()) return;
+      item.status = 'error'; item.warn = true;
+      item.note = 'No pudimos analizar el video. Puedes agregar máscaras fijas con un clic sobre cada rostro.';
+    }
+    if (cur() === item) draw();
+  }
+  $('detect').onclick = () => { const it = cur(); if (loaded(it)) enqueueDetect(it); };
+
+  /* ---------- Masks of a file at a moment ----------
+     Photos: their masks. Videos: where each track is at time t, plus its manual adjustments. */
+  function masksOf(it, t) {
+    if (it.kind !== 'video') return it.masks.map(m => ({ x: m.x, y: m.y, r: m.r, keep: m.keep, h: m }));
+    const out = [];
+    for (const tr of it.tracks || []) {
+      const p = tr.static ? tr.keys[0] : Tracks.at(tr.keys, t, it.step || MIN_STEP);
+      if (p) out.push({ x: p.x + tr.dx, y: p.y + tr.dy, r: p.r * tr.scale, keep: tr.keep, h: tr });
+    }
+    return out;
+  }
+  const handlesOf = it => (it.kind === 'video' ? it.tracks || [] : it.masks);
 
   /* ---------- Drawing ---------- */
   const baseR = it => Math.min(it.w, it.h) * 0.08;
   function ellipse(c, m) { c.beginPath(); c.ellipse(m.x, m.y, m.r, m.r * 1.2, 0, 0, Math.PI * 2); }
 
-  function drawBlur(c, it, m) {
+  function drawBlur(c, it, m, src) {
     const rx = m.r, ry = m.r * 1.2;
     c.save(); ellipse(c, m); c.clip();
     if (supportsFilter) {
       c.filter = `blur(${Math.max(6, m.r * (state.intensity / 100) * 0.55)}px)`;
       // Draw twice so the edges don't leak the original
-      c.drawImage(it.img, 0, 0, it.w, it.h);
-      c.drawImage(it.img, 0, 0, it.w, it.h);
+      c.drawImage(src, 0, 0, it.w, it.h);
+      c.drawImage(src, 0, 0, it.w, it.h);
       c.filter = 'none';
     } else {
-      // Fallback: pixelate by downscale/upscale
-      const cells = Math.max(3, Math.round(14 - state.intensity / 10)), sx = it.img.naturalWidth / it.w, sy = it.img.naturalHeight / it.h;
+      // Fallback: pixelate by downscale/upscale (from the frame already drawn on this canvas)
+      const cells = Math.max(3, Math.round(14 - state.intensity / 10));
       const off = document.createElement('canvas'); off.width = cells; off.height = Math.round(cells * 1.2);
-      off.getContext('2d').drawImage(it.img, (m.x - rx) * sx, (m.y - ry) * sy, rx * 2 * sx, ry * 2 * sy, 0, 0, off.width, off.height);
+      off.getContext('2d').drawImage(c.canvas, m.x - rx, m.y - ry, rx * 2, ry * 2, 0, 0, off.width, off.height);
       c.imageSmoothingEnabled = false;
       c.drawImage(off, m.x - rx, m.y - ry, rx * 2, ry * 2);
       c.imageSmoothingEnabled = true;
@@ -276,14 +411,15 @@
     c.restore();
   }
 
-  function render(c, it, withUI) {
+  // src: the image, or a <video> showing the frame at time t
+  function render(c, it, withUI, src, t) {
     c.clearRect(0, 0, it.w, it.h);
-    c.drawImage(it.img, 0, 0, it.w, it.h);
-    it.masks.forEach((m, i) => {
+    c.drawImage(src, 0, 0, it.w, it.h);
+    masksOf(it, t).forEach(m => {
       if (m.keep) {
         if (withUI) { c.save(); c.lineWidth = Math.max(3, it.w / 300); c.strokeStyle = '#20B2AA'; ellipse(c, m); c.stroke(); c.restore(); }
-      } else state.mode === 'blur' ? drawBlur(c, it, m) : drawSticker(c, m);
-      if (withUI && i === state.selected) {
+      } else state.mode === 'blur' ? drawBlur(c, it, m, src) : drawSticker(c, m);
+      if (withUI && m.h === state.sel) {
         c.save(); c.lineWidth = Math.max(2, it.w / 400); c.setLineDash([c.lineWidth * 4, c.lineWidth * 3]);
         c.strokeStyle = '#FFD700'; ellipse(c, { ...m, r: m.r * (state.mode === 'sticker' ? 1.08 : 1) }); c.stroke();
         c.restore();
@@ -291,52 +427,93 @@
     });
   }
 
+  /* ---------- Editor video (preview with play, pause and seek) ---------- */
+  const ev = $('video');
+  const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  function updateBar() {
+    const it = cur(); if (!it || it.kind !== 'video' || !it.duration) return;
+    $('vplay').textContent = ev.paused ? '▶' : '❚❚';
+    $('vplay').setAttribute('aria-label', ev.paused ? 'Reproducir' : 'Pausar');
+    if (!seeking) $('vseek').value = Math.round(ev.currentTime / it.duration * 1000);
+    $('vtime').textContent = `${fmt(ev.currentTime)} / ${fmt(it.duration)}`;
+  }
+  let seeking = false;
+  $('vplay').onclick = () => { if (ev.paused) { if (ev.ended) ev.currentTime = 0; ev.play().catch(() => {}); } else ev.pause(); };
+  $('vseek').oninput = e => { const it = cur(); if (!it || !it.duration) return; seeking = true; ev.currentTime = it.duration * (+e.target.value) / 1000; };
+  $('vseek').onchange = () => { seeking = false; };
+  function playLoop() {
+    if (ev.paused || ev.ended) return;
+    paint(); updateBar();
+    ev.requestVideoFrameCallback ? ev.requestVideoFrameCallback(playLoop) : requestAnimationFrame(playLoop);
+  }
+  ev.addEventListener('play', () => { updateBar(); playLoop(); });
+  ['pause', 'ended', 'seeked', 'loadeddata'].forEach(e => ev.addEventListener(e, () => { paint(); updateBar(); }));
+
+  // Only the picture: cheap enough to run on every video frame
+  function paint() {
+    const it = cur(); if (!loaded(it)) return;
+    if (it.kind === 'video') { if (ev.dataset.id === String(it.id) && ev.readyState >= 2) render(ctx, it, true, ev, ev.currentTime); }
+    else render(ctx, it, true, it.img, 0);
+  }
   function draw() {
     const it = cur();
-    if (it && it.img) {
-      render(ctx, it, true);
-      const sel = it.masks[state.selected];
+    if (loaded(it)) {
+      paint();
+      const sel = handlesOf(it).includes(state.sel) ? state.sel : null;
+      if (!sel) state.sel = null;
       $('selTools').classList.toggle('on', !!sel);
-      if (sel) { $('size').value = Math.round(sel.r / baseR(it) * 100); $('sizeOut').textContent = $('size').value + '%'; $('toggleKeep').textContent = sel.keep ? 'Cubrir esta cara' : 'Dejar esta cara visible'; }
-      $('hint').hidden = it.masks.length > 0 || it.status === 'detecting' || it.status === 'queued';
+      if (sel) {
+        $('size').value = Math.round(it.kind === 'video' ? sel.scale * 100 : sel.r / baseR(it) * 100);
+        $('sizeOut').textContent = $('size').value + '%';
+        $('toggleKeep').textContent = sel.keep ? 'Cubrir esta cara' : 'Dejar esta cara visible';
+      }
+      $('hint').hidden = handlesOf(it).length > 0 || it.status === 'detecting' || it.status === 'queued';
     }
     refresh();
   }
 
   /* ---------- Show the current file in the editor ---------- */
   function showItem() {
-    const it = cur(), v = $('video');
+    const it = cur(), isVid = !!(it && it.kind === 'video');
     drop.hidden = state.items.length > 0;
-    $('canvasWrap').classList.toggle('on', !!(it && it.img));
-    $('loadingMsg').hidden = !(it && it.kind === 'image' && !it.img);
-    $('loadingMsg').textContent = it && it.status === 'broken' ? 'No pudimos abrir este archivo.' : 'Cargando archivo…';
+    $('canvasWrap').classList.toggle('on', loaded(it));
+    $('vbar').hidden = !(isVid && loaded(it));
+    $('loadingMsg').hidden = !it || loaded(it);
+    $('loadingMsg').textContent = !it ? '' : it.status === 'broken' ? 'No pudimos abrir este archivo.'
+      : it.status === 'toolong' ? `Este video dura más de ${MAX_VIDEO_SECONDS / 60} minutos. Recórtalo y súbelo de nuevo.` : 'Cargando archivo…';
     $('hint').hidden = true;
-    if (it && it.kind === 'video') { if (v.dataset.id !== String(it.id)) { v.src = it.url; v.dataset.id = it.id; } v.classList.add('on'); }
-    else { v.pause(); v.removeAttribute('src'); v.dataset.id = ''; v.load(); v.classList.remove('on'); }
-    if (it && it.img) { canvas.width = it.w; canvas.height = it.h; }
-    draw();
+    $('hint').firstElementChild.textContent = isVid ? 'Pausa y toca un rostro para cubrirlo en todo el video' : 'Toca un rostro para cubrirlo';
+    if (isVid && loaded(it)) { if (ev.dataset.id !== String(it.id)) { ev.pause(); ev.src = it.url; ev.dataset.id = it.id; } }
+    else if (ev.dataset.id) { ev.pause(); ev.removeAttribute('src'); ev.dataset.id = ''; ev.load(); }
+    if (loaded(it)) { canvas.width = it.w; canvas.height = it.h; }
+    draw(); updateBar();
   }
 
   /* ---------- Tray + panels ---------- */
   const BADGE = {
     loading: ['Cargando', ''], queued: ['En cola', ''], detecting: ['Detectando…', ''],
-    error: ['Sin conexión', 'err'], broken: ['No se pudo abrir', 'err'], video: ['Video', 'vid'],
+    error: ['Sin conexión', 'err'], broken: ['No se pudo abrir', 'err'], toolong: ['Muy largo', 'err'],
   };
+  const PENDING = ['loading', 'queued', 'detecting'];
   function badgeFor(it) {
-    if (it.status === 'ready' || (it.status === 'error' && it.masks.length)) {
-      const cov = it.masks.filter(m => !m.keep).length, vis = it.masks.length - cov;
+    if (it.kind === 'video' && it.status === 'detecting') return [`Analizando ${Math.round((it.progress || 0) * 100)}%`, ''];
+    const hs = handlesOf(it);
+    if (it.status === 'ready' || (it.status === 'error' && hs.length)) {
+      const cov = hs.filter(m => !m.keep).length, vis = hs.length - cov;
       return [`${cov} cubierto${cov === 1 ? '' : 's'}` + (vis ? ` · ${vis} visible${vis === 1 ? '' : 's'}` : ''), 'ok'];
     }
     return BADGE[it.status] || ['', ''];
   }
+  const exportable = it => loaded(it) && !PENDING.includes(it.status) && (it.kind !== 'video' || !!videoType);
   const thumbsEl = $('thumbs');
   function renderTray() {
     $('tray').hidden = state.items.length === 0;
     const imgs = state.items.filter(i => i.kind === 'image'), vids = state.items.length - imgs.length;
-    const pending = imgs.filter(i => ['loading', 'queued', 'detecting'].includes(i.status)).length;
+    const usable = state.items.filter(i => !['broken', 'toolong'].includes(i.status));
+    const pending = usable.filter(i => PENDING.includes(i.status)).length;
     $('trayTitle').textContent = `Tus archivos (${state.items.length})`;
     $('trayStatus').textContent = pending
-      ? `Detectando rostros: ${imgs.length - pending} de ${imgs.length} fotos listas`
+      ? `Detectando rostros: ${usable.length - pending} de ${usable.length} archivos listos`
       : [imgs.length && `${imgs.length} foto${imgs.length === 1 ? '' : 's'}`, vids && `${vids} video${vids === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
     // Rebuild only what changed: keep elements keyed by id so thumbnails don't flicker
     const seen = new Set();
@@ -347,7 +524,7 @@
         el = document.createElement('div'); el.className = 'thumb'; el.dataset.id = it.id;
         const media = it.kind === 'video' ? `<video src="${it.url}#t=0.1" muted preload="metadata"></video>` : `<img alt="" src="${it.url}">`;
         el.innerHTML = `<button type="button" class="pick">${media}</button><span class="badge"></span><button type="button" class="x">×</button>`;
-        el.querySelector('.pick').onclick = () => { state.current = it.id; state.selected = -1; showItem(); };
+        el.querySelector('.pick').onclick = () => { state.current = it.id; state.sel = null; showItem(); };
         el.querySelector('.x').onclick = () => removeItem(it.id);
         el.querySelector('.pick').setAttribute('aria-label', 'Abrir ' + it.name);
         el.querySelector('.x').setAttribute('aria-label', 'Quitar ' + it.name);
@@ -363,87 +540,163 @@
       if (!add) { add = document.createElement('label'); add.className = 'thumb add'; add.htmlFor = 'file'; add.innerHTML = '<span>+<small>Agregar</small></span>'; }
       thumbsEl.appendChild(add);
     } else if (add) add.remove();
-    return { imgs, vids, pending };
+    return { pending, usable };
   }
 
+  const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
   function refresh() {
-    const { imgs, vids, pending } = renderTray(), it = cur();
-    // Paso 2: faces of the current file
+    const { pending, usable } = renderTray(), it = cur();
+    // Paso 3: faces of the current file
     $('facesStep').classList.toggle('locked', !it);
     $('fileName').textContent = it ? it.name : '';
-    const isImg = !!(it && it.img);
-    $('detect').disabled = !isImg || it.status === 'detecting' || it.status === 'queued';
-    $('detect').textContent = it && (it.status === 'detecting' || it.status === 'queued') ? 'Detectando…' : 'Detectar de nuevo';
-    $('clear').disabled = !isImg;
-    $('count').textContent = isImg ? it.masks.filter(m => !m.keep).length : '–';
-    $('legend').hidden = !(isImg && it.masks.some(m => m.keep));
-    if (!isImg) $('selTools').classList.remove('on');
+    const ok = loaded(it), busy = !!(it && PENDING.includes(it.status)), isVid = !!(it && it.kind === 'video');
+    $('detect').disabled = !ok || busy;
+    $('detect').textContent = busy ? (isVid ? 'Analizando…' : 'Detectando…') : (isVid ? 'Analizar de nuevo' : 'Detectar de nuevo');
+    $('clear').disabled = !ok;
+    $('count').textContent = ok ? handlesOf(it).filter(m => !m.keep).length : '–';
+    $('legend').hidden = !(ok && handlesOf(it).some(m => m.keep));
+    if (!ok) $('selTools').classList.remove('on');
     const note = $('facesNote');
-    if (it && it.kind === 'video') { note.className = 'note warn'; note.textContent = 'La detección y el cubrimiento de rostros en video se harán en el servidor. Por ahora solo puedes ver la vista previa.'; }
-    else if (flash) { note.className = 'note warn'; note.textContent = flash; }
-    else { note.className = 'note' + (it && it.warn ? ' warn' : ''); note.textContent = (it && it.note) || 'Haz clic sobre cada rostro. Arrastra una máscara para moverla.'; }
-    // Paso 3: downloads
-    const ready = imgs.filter(i => i.img);
+    if (flash) { note.className = 'note warn'; note.textContent = flash; }
+    else if (isVid && it.status === 'detecting') {
+      note.className = 'note';
+      note.textContent = `Analizando el video: ${Math.round((it.progress || 0) * 100)}%. Enviamos solo algunos cuadros para buscar rostros; el video no sale de tu dispositivo y los cuadros no se guardan.`;
+    } else { note.className = 'note' + (it && it.warn ? ' warn' : ''); note.textContent = (it && it.note) || 'Haz clic sobre cada rostro. Arrastra una máscara para moverla.'; }
+    // Paso 4: downloads
+    const ready = state.items.filter(exportable);
+    const nImg = ready.filter(i => i.kind === 'image').length, nVid = ready.length - nImg;
     $('downloadStep').classList.toggle('locked', state.items.length === 0);
     const all = $('downloadAll');
-    if (!zipping) {
+    if (!exporting) {
       all.disabled = pending > 0 || ready.length === 0;
-      all.textContent = pending > 0 ? `Detectando rostros (${imgs.length - pending}/${imgs.length})…`
-        : ready.length > 1 ? `Descargar todas (${ready.length} fotos, .zip)` : 'Descargar foto protegida';
+      const what = [nImg && plural(nImg, 'foto', 'fotos'), nVid && plural(nVid, 'video', 'videos')].filter(Boolean).join(' y ');
+      all.textContent = pending > 0 ? `Detectando rostros (${usable.length - pending}/${usable.length})…`
+        : ready.length > 1 ? `Descargar todo (${what}, .zip)` : nVid ? 'Descargar video protegido' : 'Descargar foto protegida';
+      $('download').textContent = isVid ? 'Descargar solo este video' : 'Descargar solo esta foto';
     }
     $('download').hidden = ready.length < 2;
-    $('download').disabled = !isImg;
-    $('downloadNote').textContent = 'Las imágenes descargadas no incluyen la ubicación ni otros datos de las fotos originales.'
-      + (vids ? ` Los videos (${vids}) se procesarán en el servidor; esa parte todavía no está disponible.` : '');
+    $('download').disabled = exporting || !(it && exportable(it));
+    const vids = state.items.some(i => i.kind === 'video');
+    $('downloadNote').textContent = 'Los archivos descargados no incluyen la ubicación ni otros datos de los originales.'
+      + (vids && videoType ? ' Los videos se preparan reproduciéndolos: tardan lo mismo que duran. No cambies de pestaña mientras tanto.' : '')
+      + (vids && !videoType ? ' Este navegador no puede crear videos; prueba con Chrome, Edge, Firefox o Safari actualizados.' : '');
   }
 
-  /* ---------- Interaction: add, select, drag masks on the current photo ---------- */
+  /* ---------- Interaction: add, select, drag masks ----------
+     Videos: clicking a face selects its track (the mask that follows it). Clicking where
+     there is no mask adds a fixed mask for the whole video. Moving or resizing a track
+     adjusts it in every frame. */
   const toCanvas = e => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height }; };
-  const hit = (it, p) => { for (let i = it.masks.length - 1; i >= 0; i--) { const m = it.masks[i]; const k = state.mode === 'sticker' ? 1.08 : 1; if (((p.x - m.x) / (m.r * k)) ** 2 + ((p.y - m.y) / (m.r * 1.2 * k)) ** 2 <= 1) return i; } return -1; };
+  const nowOf = it => (it.kind === 'video' ? ev.currentTime : 0);
+  const hit = (masks, p) => { for (let i = masks.length - 1; i >= 0; i--) { const m = masks[i]; const k = state.mode === 'sticker' ? 1.08 : 1; if (((p.x - m.x) / (m.r * k)) ** 2 + ((p.y - m.y) / (m.r * 1.2 * k)) ** 2 <= 1) return m.h; } return null; };
   let drag = null;
   canvas.addEventListener('pointerdown', e => {
-    const it = cur(); if (!it || !it.img) return;
+    const it = cur(); if (!loaded(it)) return;
     flash = '';
-    const p = toCanvas(e); let i = hit(it, p);
-    if (i < 0) { it.masks.push({ x: p.x, y: p.y, r: baseR(it) }); i = it.masks.length - 1; }
-    state.selected = i; drag = { dx: p.x - it.masks[i].x, dy: p.y - it.masks[i].y };
+    if (it.kind === 'video') ev.pause();
+    const p = toCanvas(e); let h = hit(masksOf(it, nowOf(it)), p);
+    if (!h) {
+      if (it.kind === 'video') { h = { static: true, keys: [{ t: 0, x: p.x, y: p.y, r: baseR(it) }], keep: false, dx: 0, dy: 0, scale: 1 }; it.tracks.push(h); }
+      else { h = { x: p.x, y: p.y, r: baseR(it) }; it.masks.push(h); }
+    }
+    state.sel = h;
+    drag = it.kind === 'video' ? { p, ox: h.dx, oy: h.dy } : { p, ox: h.x, oy: h.y };
     canvas.setPointerCapture(e.pointerId); draw();
   });
   canvas.addEventListener('pointermove', e => {
-    const it = cur(); if (!it || !it.img) return;
+    const it = cur(); if (!loaded(it)) return;
     const p = toCanvas(e);
-    if (drag && state.selected >= 0) { const m = it.masks[state.selected]; m.x = p.x - drag.dx; m.y = p.y - drag.dy; draw(); }
-    else canvas.style.cursor = hit(it, p) >= 0 ? 'move' : 'crosshair';
+    if (drag && state.sel) {
+      const nx = drag.ox + p.x - drag.p.x, ny = drag.oy + p.y - drag.p.y;
+      if (it.kind === 'video') { state.sel.dx = nx; state.sel.dy = ny; } else { state.sel.x = nx; state.sel.y = ny; }
+      paint();
+    } else canvas.style.cursor = hit(masksOf(it, nowOf(it)), p) ? 'move' : 'crosshair';
   });
   canvas.addEventListener('pointerup', () => drag = null);
 
-  $('size').oninput = e => { const it = cur(), m = it && it.masks[state.selected]; if (!m) return; m.r = baseR(it) * (+e.target.value) / 100; draw(); };
-  $('toggleKeep').onclick = () => { const it = cur(), m = it && it.masks[state.selected]; if (!m) return; m.keep = !m.keep; draw(); };
-  $('remove').onclick = () => { const it = cur(); if (!it || state.selected < 0) return; it.masks.splice(state.selected, 1); state.selected = -1; draw(); };
-  $('clear').onclick = () => { const it = cur(); if (!it) return; it.masks = []; state.selected = -1; draw(); };
-  document.addEventListener('keydown', e => { if ((e.key === 'Delete' || e.key === 'Backspace') && state.selected >= 0 && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) $('remove').click(); });
+  $('size').oninput = e => {
+    const it = cur(), m = state.sel; if (!it || !m) return;
+    if (it.kind === 'video') m.scale = (+e.target.value) / 100; else m.r = baseR(it) * (+e.target.value) / 100;
+    draw();
+  };
+  $('toggleKeep').onclick = () => { if (!state.sel) return; state.sel.keep = !state.sel.keep; draw(); };
+  $('remove').onclick = () => {
+    const it = cur(); if (!it || !state.sel) return;
+    if (it.kind === 'video') it.tracks = it.tracks.filter(t => t !== state.sel); else it.masks = it.masks.filter(m => m !== state.sel);
+    state.sel = null; draw();
+  };
+  $('clear').onclick = () => { const it = cur(); if (!it) return; if (it.kind === 'video') it.tracks = []; else it.masks = []; state.sel = null; draw(); };
+  document.addEventListener('keydown', e => { if ((e.key === 'Delete' || e.key === 'Backspace') && state.sel && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) $('remove').click(); });
 
   /* ---------- Export ---------- */
   function renderToBlob(it) {
     const c = document.createElement('canvas'); c.width = it.w; c.height = it.h;
-    render(c.getContext('2d'), it, false);
+    render(c.getContext('2d'), it, false, it.img, 0);
     return new Promise(res => c.toBlob(res, 'image/png'));
   }
+
+  // Videos are re-recorded in the browser: the video plays hidden, each frame is drawn with its
+  // masks on a canvas, and MediaRecorder records that canvas plus the original sound.
+  const VIDEO_TYPES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  const videoType = window.MediaRecorder && HTMLCanvasElement.prototype.captureStream ? VIDEO_TYPES.find(t => MediaRecorder.isTypeSupported(t)) || null : null;
+  let audioCtx = null;
+  async function renderVideo(it, onProgress) {
+    const v = hiddenVideo(it.url);
+    v.muted = false; v.volume = 1;
+    const c = document.createElement('canvas'); c.width = it.w; c.height = it.h;
+    const cx = c.getContext('2d'), stream = c.captureStream(30);
+    let silent = false;
+    try {
+      // The sound goes to the recording only, not to the speakers
+      audioCtx = audioCtx || new AudioContext();
+      if (audioCtx.state === 'suspended') await audioCtx.resume();
+      const dest = audioCtx.createMediaStreamDestination();
+      audioCtx.createMediaElementSource(v).connect(dest);
+      dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+    } catch (_) { v.muted = true; silent = true; }
+    try {
+      if (v.readyState < 2) await once(v, 'loadeddata');
+      const rec = new MediaRecorder(stream, { mimeType: videoType, videoBitsPerSecond: Math.max(1_500_000, Math.round(it.w * it.h * 4)) });
+      const chunks = [], stopped = new Promise(r => { rec.onstop = r; });
+      rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+      render(cx, it, false, v, 0);
+      const frame = (_, meta) => {
+        render(cx, it, false, v, meta ? meta.mediaTime : v.currentTime);
+        onProgress(Math.min(1, v.currentTime / it.duration));
+        if (!v.ended) schedule();
+      };
+      const schedule = () => (v.requestVideoFrameCallback ? v.requestVideoFrameCallback(frame) : requestAnimationFrame(() => frame()));
+      rec.start(1000);
+      try { await v.play(); } catch (_) { v.muted = true; silent = true; await v.play(); }
+      schedule();
+      await once(v, 'ended', (it.duration + 30) * 1000);
+      render(cx, it, false, v, it.duration);
+      rec.stop(); await stopped;
+      return { blob: new Blob(chunks, { type: videoType.split(';')[0] }), ext: videoType.startsWith('video/mp4') ? 'mp4' : 'webm', silent };
+    } finally { stream.getTracks().forEach(t => t.stop()); dropVideo(v); }
+  }
+
   function save(blob, name) {
     const url = URL.createObjectURL(blob), a = document.createElement('a');
     a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
-  function outNames(items) {
+  function baseNames(items) {
     const used = new Map();
     return items.map(it => {
-      const base = (it.name.replace(/\.[^.]+$/, '') || 'foto').replace(/[\\/:*?"<>|]+/g, '-') + '-protegida';
+      const base = (it.name.replace(/\.[^.]+$/, '') || 'archivo').replace(/[\\/:*?"<>|]+/g, '-') + '-protegida';
       const n = (used.get(base) || 0) + 1; used.set(base, n);
-      return base + (n > 1 ? `-${n}` : '') + '.png';
+      return base + (n > 1 ? `-${n}` : '');
     });
   }
+  async function exportOne(it, base, label) {
+    if (it.kind !== 'video') return { name: base + '.png', blob: await renderToBlob(it), silent: false };
+    ev.pause();
+    const r = await renderVideo(it, f => label(`${Math.round(f * 100)}%`));
+    return { name: `${base}.${r.ext}`, blob: r.blob, silent: r.silent };
+  }
 
-  // Minimal ZIP writer (stored, no compression: PNGs are already compressed)
+  // Minimal ZIP writer (stored, no compression: PNGs and videos are already compressed)
   const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   const crc32 = u8 => { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
   function makeZip(files) {
@@ -470,34 +723,42 @@
     return new Blob([...parts, ...central, end], { type: 'application/zip' });
   }
 
-  let zipping = false;
-  $('download').onclick = async () => {
-    const it = cur(); if (!it || !it.img) return;
-    save(await renderToBlob(it), outNames([it])[0]);
-  };
-  $('downloadAll').onclick = async () => {
-    const ready = state.items.filter(i => i.kind === 'image' && i.img);
-    if (!ready.length || zipping) return;
-    const names = outNames(ready);
-    if (ready.length === 1) { save(await renderToBlob(ready[0]), names[0]); return; }
-    zipping = true; const btn = $('downloadAll'); btn.disabled = true;
+  let exporting = false;
+  async function runExport(items, btn) {
+    if (!items.length || exporting) return;
+    exporting = true; const other = btn === $('download') ? $('downloadAll') : $('download');
+    btn.disabled = other.disabled = true;
+    const names = baseNames(items), files = []; let silent = false;
     try {
-      const files = [];
-      for (let i = 0; i < ready.length; i++) {
-        btn.textContent = `Preparando ${i + 1} de ${ready.length}…`;
-        const blob = await renderToBlob(ready[i]);
-        files.push({ name: names[i], data: new Uint8Array(await blob.arrayBuffer()) });
+      for (let i = 0; i < items.length; i++) {
+        const prefix = items.length > 1 ? `Preparando ${i + 1} de ${items.length}` : 'Preparando';
+        const label = extra => { btn.textContent = `${prefix}${items[i].kind === 'video' ? ' (video)' : ''}… ${extra || ''}`.trim(); };
+        label();
+        const f = await exportOne(items[i], names[i], label);
+        silent = silent || f.silent;
+        files.push(f);
       }
-      save(makeZip(files), 'fotos-protegidas.zip');
-    } finally { zipping = false; refresh(); }
-  };
+      if (files.length === 1) save(files[0].blob, files[0].name);
+      else {
+        btn.textContent = 'Armando el .zip…';
+        const data = [];
+        for (const f of files) data.push({ name: f.name, data: new Uint8Array(await f.blob.arrayBuffer()) });
+        save(makeZip(data), 'archivos-protegidos.zip');
+      }
+      flash = silent ? 'El navegador no permitió copiar el sonido: algún video se descargó sin audio.' : '';
+    } catch (_) {
+      flash = 'No pudimos preparar la descarga. Inténtalo de nuevo sin cambiar de pestaña.';
+    } finally { exporting = false; refresh(); }
+  }
+  $('download').onclick = () => { const it = cur(); if (it && exportable(it)) runExport([it], $('download')); };
+  $('downloadAll').onclick = () => runExport(state.items.filter(exportable), $('downloadAll'));
 
   /* ---------- Reset ---------- */
   $('reset').onclick = () => {
-    state.items.forEach(it => { it.removed = true; URL.revokeObjectURL(it.url); });
+    state.items.forEach(it => { it.removed = true; URL.revokeObjectURL(it.url); dropVideo(it.av); });
     queue.length = 0; flash = '';
     state.refs.forEach(r => URL.revokeObjectURL(r.url)); state.refs = []; renderRefs();
-    Object.assign(state, { items: [], current: null, selected: -1 });
+    Object.assign(state, { items: [], current: null, sel: null });
     canvas.width = canvas.height = 0;
     showItem();
   };
