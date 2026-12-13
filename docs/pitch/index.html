@@ -116,6 +116,17 @@
   .cmp-foot{margin-top:22px;font:700 32px/1.25 var(--display);color:var(--navy)}
   .src{margin-top:10px;font-size:20px;color:var(--muted)}
   /* La app */
+  .how{display:grid;grid-template-columns:1000px 1fr;gap:56px;flex:1;align-items:start}
+  .howslide h2{margin-bottom:34px}
+  .hsteps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:20px}
+  .hsteps li{display:grid;grid-template-columns:64px 1fr;gap:20px;align-items:start}
+  .hsteps .num{width:64px;height:64px;font-size:34px}
+  .hsteps li:nth-child(2) .num{background:var(--pink)} .hsteps li:nth-child(3) .num{background:var(--teal)}
+  .hsteps li:nth-child(4) .num{background:var(--orange)} .hsteps li:nth-child(5) .num{background:var(--yellow);color:var(--navy)}
+  .hsteps h3{font-size:34px;line-height:1.1;margin-bottom:4px}
+  .hsteps p{font-size:22px;color:var(--muted);line-height:1.35}
+  .phoneslide{display:grid;grid-template-columns:380px 1fr;gap:90px;flex:1;align-items:center;justify-content:start}
+  .phoneslide .list{font-size:var(--type-body)}
   .solution .split{grid-template-columns:.8fr 1.2fr;gap:64px}
   .shot.sol img{width:100%}
   .shots{display:grid;grid-template-columns:1040px 330px;gap:56px;flex:1;align-items:start;justify-content:center}
@@ -292,26 +303,35 @@
     </div>
   </section>
 
-  <section data-label="Cómo funciona" class="paper">
+  <section data-label="Cómo funciona" class="paper howslide">
     <span class="label">03 · Cómo funciona</span>
     <h2>Cómo funciona</h2>
-    <div class="steps">
-      <div class="step"><span class="num">1</span><h3>Subir</h3><p>Fotos y videos de hasta 1 minuto, o directo desde la cámara.</p></div>
-      <div class="step"><span class="num">2</span><h3>Detectar</h3><p>Amazon Rekognition encuentra todas las caras. En video, seguimos cada cara cuadro a cuadro.</p></div>
-      <div class="step"><span class="num">3</span><h3>Cubrir</h3><p>Difuminado, pixelado o sticker. Tú eliges qué caras cubrir desde una lista.</p></div>
-      <div class="step"><span class="num">4</span><h3>Revisar</h3><p>Vista previa del resultado final. Las caras dudosas se confirman antes de seguir.</p></div>
-      <div class="step"><span class="num">5</span><h3>Compartir</h3><p>Descarga en .zip o comparte directo a WhatsApp o Instagram.</p></div>
+    <div class="how">
+      <figure class="shot"><img src="assets/app/recorrido.gif" width="960" height="600" alt="Animación del uso de Resguardo en el computador: se abre la página, se elige una foto con nueve personas, todas las caras quedan difuminadas, un doble clic deja una cara visible, se prueban pixelado y sticker y se abre la revisión antes de descargar."><figcaption>Recorrido real de la app</figcaption></figure>
+      <ol class="hsteps">
+        <li><span class="num">1</span><div><h3>Subir</h3><p>Fotos y videos de hasta 1 minuto, o directo desde la cámara.</p></div></li>
+        <li><span class="num">2</span><div><h3>Detectar</h3><p>Rekognition encuentra todas las caras; en video, cada cara se sigue cuadro a cuadro.</p></div></li>
+        <li><span class="num">3</span><div><h3>Cubrir</h3><p>Difuminado, pixelado o sticker; doble clic en la lista deja visible a quien quieras.</p></div></li>
+        <li><span class="num">4</span><div><h3>Revisar</h3><p>Vista previa del resultado; las caras dudosas se confirman antes de seguir.</p></div></li>
+        <li><span class="num">5</span><div><h3>Compartir</h3><p>Descarga en .zip o comparte directo a WhatsApp o Instagram.</p></div></li>
+      </ol>
     </div>
+    <p class="credit">Foto de ejemplo: tripulación de la Expedición 37/38 de la ISS, NASA, dominio público.</p>
   </section>
 
   <section data-label="La app" class="paper appshots">
     <span class="label">04 · La app</span>
-    <h2>Así se ve Resguardo</h2>
-    <div class="shots">
-      <figure class="shot"><img src="assets/app/recorrido.gif" width="960" height="600" alt="Animación del uso de Resguardo en el computador: se abre la página, se elige una foto con nueve personas, todas las caras quedan difuminadas, un doble clic deja una cara visible, se prueban pixelado y sticker y se abre la revisión antes de descargar."><figcaption>Recorrido real: subir, cubrir, elegir quién queda visible, cambiar la máscara y revisar</figcaption></figure>
-      <figure class="shot phone"><img src="assets/app/telefono.webp" alt="Captura de Resguardo en un teléfono: la misma foto con todas las caras difuminadas."><figcaption>También en el teléfono</figcaption></figure>
+    <h2>También en el teléfono</h2>
+    <div class="phoneslide">
+      <figure class="shot phone"><img src="assets/app/telefono.webp" alt="Captura de Resguardo en un teléfono: una foto con todas las caras difuminadas y la lista de archivos."></figure>
+      <ul class="list">
+        <li>Toma la foto o graba el video desde la misma página</li>
+        <li>Comparte directo a WhatsApp o Instagram con la hoja de compartir del teléfono</li>
+        <li>Se instala como app y abre sin conexión</li>
+        <li>La misma lista de caras y la misma revisión que en el computador</li>
+      </ul>
     </div>
-    <p class="credit">Grabación y captura reales de la app. Foto de ejemplo: tripulación de la Expedición 37/38 de la ISS, NASA, dominio público.</p>
+    <p class="credit">Captura real de la app. Foto de ejemplo: tripulación de la Expedición 37/38 de la ISS, NASA, dominio público.</p>
   </section>
 
   <section data-label="Dejar visibles a algunas personas">
@@ -698,8 +718,8 @@ c.<span class="f">drawImage</span>(frame, <span class="s">0</span>, <span class=
   "Presentamos Resguardo: una herramienta para cubrir el rostro de menores antes de compartir fotos y videos.",
   "Las fotos de niños circulan a diario en grupos de curso y redes. Ellos no deciden, y taparlas a mano es lento, sobre todo en video.",
   "Resguardo encuentra las caras y las cubre en segundos. Tres tipos de máscara. Funciona en el celular, en español e inglés, y se puede usar solo con teclado o con lector de pantalla. No guarda nada.",
-  "Cinco pasos: subir, detectar con Rekognition, cubrir, revisar el resultado final y compartir.",
-  "Así se ve la app: subimos una foto con nueve personas y en segundos todas quedan cubiertas. Funciona igual en el teléfono, se puede usar un sticker, y antes de descargar hay una revisión obligatoria.",
+  "Cinco pasos, y el video los muestra en orden: subimos una foto con nueve personas, Rekognition encuentra todas las caras, quedan cubiertas, con un doble clic dejamos visible a una, probamos pixelado y sticker, y antes de descargar revisamos el resultado.",
+  "En el teléfono funciona igual: se puede tomar la foto o grabar el video desde la página, compartir directo a WhatsApp o Instagram, e instalarla como app.",
   "Caso típico: la profesora quiere salir en el video y sus estudiantes no. Cada cara aparece una vez en la lista, todas cubiertas. Con un doble clic en la suya, queda visible en todo el video. Con un cuadrado se eligen varias a la vez.",
   "Sirve a cualquiera que comparta fotos de niños: colegios, familias, clubes, fundaciones que cuidan a niños bajo protección, salud y municipios, y medios que publican fotos de la calle.",
   "Signal tapa caras solo en fotos y dentro de su app. YouTube exige subir el video. Los editores en línea suben el archivo y piden cuenta o ponen marca de agua. Las soluciones empresariales cobran por contrato. Resguardo junta todo: fotos y videos, sin subir el video, sin cuenta y gratis.",
