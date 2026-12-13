@@ -277,7 +277,7 @@
       <div class="rule"><b>03</b><div><h3>Sin huellas de rostros</h3><p class="muted">No usamos colecciones de Rekognition ni guardamos datos faciales.</p></div></div>
       <div class="rule"><b>04</b><div><h3>Sin cuenta</h3><p class="muted">No pedimos nombre, correo ni teléfono.</p></div></div>
       <div class="rule"><b>05</b><div><h3>Sin metadatos</h3><p class="muted">La descarga no lleva ubicación ni datos de la cámara.</p></div></div>
-      <div class="rule"><b>06</b><div><h3>Explicado simple</h3><p class="muted">Una página para familias y colegios cuenta qué pasa con cada foto.</p></div></div>
+      <div class="rule"><b>06</b><div><h3>AWS tampoco las usa</h3><p class="muted">Exclusión de datos de IA activa: Rekognition no guarda ni entrena con las fotos.</p></div></div>
     </div>
   </section>
 
@@ -311,7 +311,7 @@
     <span class="label">09 · Lo que sigue</span>
     <h2>Próximos pasos</h2>
     <div class="next">
-      <div class="card"><span class="when">Ahora</span><h3>Exclusión de datos de IA en AWS</h3><p>Activar la política de la organización para que Rekognition no conserve las imágenes.</p></div>
+      <div class="card"><span class="when">Ahora</span><h3>Más control de uso</h3><p>Más cuota de Lambda para fijar un máximo de llamadas a la vez y frenar abusos.</p></div>
       <div class="card"><span class="when">Ahora</span><h3>Versión de producción</h3><p>Dirección definitiva y más capacidad de Lambda para atender colegios completos.</p></div>
       <div class="card"><span class="when">Después</span><h3>Pilotos con colegios</h3><p>Probar con cursos reales y medir cuántas fotos se protegen antes de publicarse.</p></div>
       <div class="card"><span class="when">Después</span><h3>Más idiomas y accesibilidad</h3><p>Inglés y portugués, y uso completo con lector de pantalla.</p></div>
@@ -333,10 +333,10 @@
   "Cinco pasos: subir, detectar con Rekognition, cubrir, revisar el resultado final y compartir.",
   "Caso típico: la profesora quiere salir en la foto y sus estudiantes no. Con una foto de referencia, CompareFaces la reconoce y deja su cara visible.",
   "La página está en Amplify. La API es FastAPI en Lambda, que llama a Rekognition. DynamoDB guarda solo un número por día, para poner un tope de uso y evitar abusos.",
-  "Nuestro compromiso: nada se guarda, el video no se sube, no hay huellas faciales ni cuentas.",
+  "Nuestro compromiso: nada se guarda, el video no se sube, no hay huellas faciales ni cuentas. Y activamos la exclusión de datos de IA de AWS: Amazon tampoco usa las fotos.",
   "Cubrimos los riesgos principales: abuso, archivos maliciosos, inyección de código y errores de detección.",
   "Demo en vivo.",
-  "Lo inmediato: la exclusión de datos de IA en AWS y pasar a producción. Después, pilotos con colegios.",
+  "Lo inmediato: más control de uso y pasar a producción. Después, pilotos con colegios.",
   "Gracias."
 ]
 </script>
