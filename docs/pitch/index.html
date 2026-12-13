@@ -115,6 +115,18 @@
   .cmp .no{color:#B3261E}
   .cmp-foot{margin-top:22px;font:700 32px/1.25 var(--display);color:var(--navy)}
   .src{margin-top:10px;font-size:20px;color:var(--muted)}
+  /* La app */
+  .shots{display:grid;grid-template-columns:840px 330px 1fr;gap:36px;flex:1;align-items:start}
+  .shot{display:flex;flex-direction:column;gap:12px;margin:0}
+  .shot img{display:block;width:100%;height:auto;border-radius:18px;border:3px solid var(--navy);box-shadow:0 18px 36px rgba(0,0,128,.16);background:#fff}
+  .shot figcaption{font:600 var(--type-label)/1.3 var(--label);color:var(--navy)}
+  .shot.phone img{border-radius:34px;border-width:8px}
+  .shots .side{display:flex;flex-direction:column;gap:18px}
+  .shots .side img{max-width:370px}
+  .appshots h2{margin-bottom:34px}
+  .shot figcaption{font-size:22px}
+  .credit{margin-top:auto;padding-top:10px;font-size:18px;color:var(--muted)}
+  .case .shot img{max-height:560px;width:auto;max-width:100%}
   /* 6 · Arquitectura */
   .archdiag{width:100%;flex:1;min-height:0}
   .archdiag .t1{font:700 26px var(--body);fill:#FFFFFF}
@@ -294,8 +306,22 @@
     </div>
   </section>
 
+  <section data-label="La app" class="paper appshots">
+    <span class="label">04 · La app</span>
+    <h2>Así se ve Resguardo</h2>
+    <div class="shots">
+      <figure class="shot"><img src="assets/app/detectadas.webp" alt="Captura de Resguardo en el computador: una foto con nueve caras difuminadas y, a la derecha, el tipo de máscara y la lista de caras." loading="lazy"><figcaption>Detecta y cubre las 9 caras en segundos</figcaption></figure>
+      <figure class="shot phone"><img src="assets/app/telefono.webp" alt="Captura de Resguardo en un teléfono: la misma foto con todas las caras difuminadas." loading="lazy"><figcaption>También en el teléfono</figcaption></figure>
+      <div class="side">
+        <figure class="shot"><img src="assets/app/sticker.webp" alt="Captura con las caras cubiertas por stickers de emoji sonriente." loading="lazy"><figcaption>Sticker en vez de difuminado</figcaption></figure>
+        <figure class="shot"><img src="assets/app/revision.webp" alt="Captura de la revisión antes de descargar: vista previa de la foto final con un aviso para confirmar la cara visible." loading="lazy"><figcaption>Revisión obligatoria antes de descargar</figcaption></figure>
+      </div>
+    </div>
+    <p class="credit">Capturas reales de la app. Foto de ejemplo: tripulación de la Expedición 37/38 de la ISS, NASA, dominio público.</p>
+  </section>
+
   <section data-label="Dejar visibles a algunas personas">
-    <span class="label">04 · Caso de uso</span>
+    <span class="label">05 · Caso de uso</span>
     <h2>Dejar visibles a algunas personas</h2>
     <div class="case">
       <div>
@@ -308,17 +334,13 @@
         </ul>
       </div>
       <div>
-        <div class="class" aria-label="Ilustración: cinco caras cubiertas y una visible">
-          <span class="p cov"></span><span class="p keep"></span><span class="p cov"></span>
-          <span class="p cov"></span><span class="p cov"></span><span class="p cov"></span>
-        </div>
-        <p class="tagline">Una cara visible, cinco cubiertas</p>
+        <figure class="shot"><img src="assets/app/una-visible.webp" alt="Captura de Resguardo: una persona queda visible, marcada en la lista de caras como Visible, y las otras ocho siguen difuminadas." loading="lazy"><figcaption>Captura real: un doble clic deja visible a una persona; las otras 8 siguen cubiertas</figcaption></figure>
       </div>
     </div>
   </section>
 
   <section data-label="Más casos de uso" class="paper">
-    <span class="label">05 · Más casos de uso</span>
+    <span class="label">06 · Más casos de uso</span>
     <h2>Para quién más sirve</h2>
     <div class="uses">
       <div class="use"><span class="who">Colegios y jardines</span><h3>Fotos del acto en la web</h3><p>Publicar actos, salidas y ferias sin exponer a estudiantes sin autorización de imagen.</p></div>
@@ -331,7 +353,7 @@
   </section>
 
   <section data-label="Frente al mercado" class="market">
-    <span class="label">06 · Frente al mercado</span>
+    <span class="label">07 · Frente al mercado</span>
     <h2>Por qué Resguardo</h2>
     <table class="cmp">
       <thead><tr><th></th><th>Signal</th><th>YouTube Studio</th><th>Editores en línea<br>(VEED, Picsart, Kapwing)</th><th>Empresariales<br>(brighter AI)</th><th>Resguardo</th></tr></thead>
@@ -349,7 +371,7 @@
   </section>
 
   <section data-label="Arquitectura en AWS" class="navy">
-    <span class="label">07 · Arquitectura</span>
+    <span class="label">08 · Arquitectura</span>
     <h2>Diagrama de arquitectura</h2>
     <svg class="archdiag" preserveAspectRatio="xMinYMid meet" viewBox="0 0 1700 700" role="img" aria-labelledby="archdiag-t">
         <title id="archdiag-t">Diagrama de arquitectura: el navegador carga la página desde AWS Amplify y envía cada foto a CloudFront con AWS WAF; CloudFront la pasa con un encabezado secreto a AWS Lambda en us-east-2, que llama a Rekognition DetectFaces, suma el tope diario en DynamoDB y registra solo códigos de error en CloudWatch. El secreto vive en Parameter Store; no hay S3.</title>
@@ -419,7 +441,7 @@
   </section>
 
   <section data-label="Diagrama de componentes" class="paper">
-    <span class="label">08 · Componentes</span>
+    <span class="label">09 · Componentes</span>
     <h2>Diagrama de componentes</h2>
     <svg class="compdiag" preserveAspectRatio="xMinYMid meet" viewBox="0 0 1700 700" role="img" aria-labelledby="compdiag-t">
         <title id="compdiag-t">Diagrama de componentes: en el navegador, app.js usa video-tracks.js, i18n.js y las APIs del navegador, y sw.js hace la página instalable. app.js envía cada foto por HTTPS a la API en Lambda: lambda_handler.py pasa la petición a main.py (FastAPI), que lleva el tope diario en DynamoDB y llama a faces.py, que usa Rekognition.</title>
@@ -506,7 +528,7 @@
   </section>
 
   <section data-label="Código: detectar sin guardar" class="paper">
-    <span class="label">09 · El código</span>
+    <span class="label">10 · El código</span>
     <h2>Detectar sin guardar nada</h2>
     <div class="code">
       <div>
@@ -537,7 +559,7 @@
   </section>
 
   <section data-label="Código: máscaras que siguen la cara">
-    <span class="label">10 · El código</span>
+    <span class="label">11 · El código</span>
     <h2>Máscaras que siguen la cara</h2>
     <div class="code">
       <div>
@@ -569,7 +591,7 @@ c.<span class="f">drawImage</span>(frame, <span class="s">0</span>, <span class=
   </section>
 
   <section data-label="Compromiso de privacidad" class="paper">
-    <span class="label">11 · Privacidad</span>
+    <span class="label">12 · Privacidad</span>
     <h2>Compromiso de privacidad</h2>
     <div class="rules">
       <div class="rule"><b>01</b><div><h3>Sin almacenamiento</h3><p class="muted">Fotos y videos se procesan en memoria y se descartan.</p></div></div>
@@ -582,7 +604,7 @@ c.<span class="f">drawImage</span>(frame, <span class="s">0</span>, <span class=
   </section>
 
   <section data-label="Seguridad">
-    <span class="label">12 · Seguridad</span>
+    <span class="label">13 · Seguridad</span>
     <h2>Seguridad</h2>
     <table>
       <thead><tr><th>Riesgo</th><th>Cómo lo cubrimos</th></tr></thead>
@@ -598,7 +620,7 @@ c.<span class="f">drawImage</span>(frame, <span class="s">0</span>, <span class=
   </section>
 
   <section data-label="Escalamiento: rendimiento y costos" class="paper">
-    <span class="label">13 · Escalamiento</span>
+    <span class="label">14 · Escalamiento</span>
     <h2>Rendimiento hoy y costo al crecer</h2>
     <div class="scale">
       <div>
@@ -629,7 +651,7 @@ c.<span class="f">drawImage</span>(frame, <span class="s">0</span>, <span class=
   </section>
 
   <section data-label="Escalamiento: frenos y soluciones">
-    <span class="label">14 · Escalamiento</span>
+    <span class="label">15 · Escalamiento</span>
     <h2>Frenos y cómo soltarlos</h2>
     <table class="brakes">
       <thead><tr><th>Freno</th><th>Límite hoy</th><th>Qué provoca</th><th>Solución</th></tr></thead>
@@ -646,7 +668,7 @@ c.<span class="f">drawImage</span>(frame, <span class="s">0</span>, <span class=
   </section>
 
   <section data-label="Demo" class="demo navy">
-    <span class="label">15 · Demo</span>
+    <span class="label">16 · Demo</span>
     <h2>Demo</h2>
     <a class="url" href="https://resguardo.amplify.app" target="_blank" rel="noopener noreferrer">resguardo.amplify.app</a>
     <div class="demo-row">
@@ -660,7 +682,7 @@ c.<span class="f">drawImage</span>(frame, <span class="s">0</span>, <span class=
   </section>
 
   <section data-label="Próximos pasos" class="paper">
-    <span class="label">16 · Lo que sigue</span>
+    <span class="label">17 · Lo que sigue</span>
     <h2>Próximos pasos</h2>
     <div class="next">
       <div class="card"><span class="when">Ahora</span><h3>Límite de llamadas a la vez</h3><p>Pedir más cuota de Lambda para fijar un máximo de llamadas simultáneas, además del WAF y del tope diario.</p></div>
@@ -683,6 +705,7 @@ c.<span class="f">drawImage</span>(frame, <span class="s">0</span>, <span class=
   "Las fotos de niños circulan a diario en grupos de curso y redes. Ellos no deciden, y taparlas a mano es lento, sobre todo en video.",
   "Resguardo encuentra las caras y las cubre en segundos. Tres tipos de máscara. Funciona en el celular, en español e inglés, y se puede usar solo con teclado o con lector de pantalla. No guarda nada.",
   "Cinco pasos: subir, detectar con Rekognition, cubrir, revisar el resultado final y compartir.",
+  "Así se ve la app: subimos una foto con nueve personas y en segundos todas quedan cubiertas. Funciona igual en el teléfono, se puede usar un sticker, y antes de descargar hay una revisión obligatoria.",
   "Caso típico: la profesora quiere salir en el video y sus estudiantes no. Cada cara aparece una vez en la lista, todas cubiertas. Con un doble clic en la suya, queda visible en todo el video. Con un cuadrado se eligen varias a la vez.",
   "Sirve a cualquiera que comparta fotos de niños: colegios, familias, clubes, fundaciones que cuidan a niños bajo protección, salud y municipios, y medios que publican fotos de la calle.",
   "Signal tapa caras solo en fotos y dentro de su app. YouTube exige subir el video. Los editores en línea suben el archivo y piden cuenta o ponen marca de agua. Las soluciones empresariales cobran por contrato. Resguardo junta todo: fotos y videos, sin subir el video, sin cuenta y gratis.",
