@@ -53,8 +53,11 @@ Resguardo es una página web (instalable como app) que **encuentra las caras con
 |---|---|
 | **Docentes y colegios** | Publicar la foto del acto en la página del colegio sin exponer a los estudiantes. |
 | **Madres y padres** | Compartir el cumpleaños en redes o en el grupo familiar cubriendo a los amigos de su hijo. |
-| **Clubes deportivos** | Subir el video del partido de la categoría infantil. |
+| **Clubes, talleres y campamentos** | Subir el video del partido de la categoría infantil o del campamento scout. |
+| **Fundaciones y hogares de protección** | Mostrar su trabajo sin revelar la identidad de niños que no pueden ser reconocidos. |
+| **Salud y municipios** | Difundir jornadas en hospitales pediátricos, operativos y actividades de barrio. |
 | **Medios y comunicadores** | Cumplir las normas de protección de la imagen de menores antes de publicar. |
+| **Testigos y periodismo ciudadano** | Cubrir a menores y a personas que no quieren ser identificadas en fotos de la calle o de una manifestación. |
 
 ### Caso destacado: dejar visibles a algunas personas
 
@@ -107,6 +110,33 @@ flowchart LR
 
 **Por qué no usamos S3:** la promesa central del producto es que ninguna imagen se guarde. Las fotos se envían a Rekognition como bytes dentro de la petición (`Image.Bytes`) y nunca pasan por un bucket ni por el disco.
 
+### Diagrama de componentes
+
+```mermaid
+flowchart LR
+    subgraph NAV["Navegador · frontend/"]
+        APP["index.html + app.js<br/>interfaz, cola de detección,<br/>máscaras, grabación y compartir"]
+        TRK["video-tracks.js<br/>pistas de caras en video"]
+        I18N["i18n.js<br/>español e inglés"]
+        SW["sw.js<br/>instalable y sin conexión"]
+        WEB["APIs del navegador<br/>Canvas · MediaRecorder · Web Share"]
+        APP --> TRK
+        APP --> I18N
+        APP -.-> WEB
+    end
+    subgraph API["API · backend/app/ en AWS Lambda"]
+        LH["lambda_handler.py<br/>Mangum"]
+        MAIN["main.py · FastAPI<br/>cabeceras, secreto de origen, CORS,<br/>límite de tamaño, tope diario"]
+        FACES["faces.py<br/>Pillow prepara la imagen,<br/>cajas a píxeles"]
+        LH --> MAIN --> FACES
+    end
+    APP -->|"HTTPS POST /detect-faces<br/>vía CloudFront"| LH
+    MAIN -->|boto3| DDB[("Amazon DynamoDB")]
+    FACES -->|"boto3 DetectFaces"| REK["Amazon Rekognition"]
+```
+
+El navegador hace todo el trabajo de imagen; la API solo recibe una copia de cada foto, la analiza en memoria y devuelve las posiciones de las caras. El pitch incluye este diagrama y el de arquitectura con los íconos oficiales de AWS ([`docs/pitch`](docs/pitch/index.html)).
+
 ### Cómo se procesa una foto
 
 ```mermaid
@@ -141,6 +171,21 @@ El video **nunca se sube**. El navegador toma hasta 4 cuadros por segundo, los e
 | Guarda tus archivos | No | Muchas veces sí | **No, en ninguna parte** |
 | Dejar visible a una persona | A mano | Poco común | Doble clic en la lista de caras, y vale para todo el video |
 | Requiere cuenta o instalar | Programa de edición | Generalmente cuenta | No; es una página que se puede instalar |
+
+### Frente a otras soluciones del mercado
+
+| | Signal | YouTube Studio | Editores en línea (VEED, Picsart, Kapwing) | Empresariales (brighter AI) | **Resguardo** |
+|---|---|---|---|---|---|
+| Fotos y videos | Solo fotos | Solo videos ya subidos al canal | Sí | Sí | **Sí, muchos a la vez** |
+| Máscara que sigue la cara en video | No aplica | Sí | En algunos | Sí | **Sí** |
+| El video no se sube | Sí, se procesa en el teléfono | Hay que subirlo a YouTube | Por lo general se sube a sus servidores | Nube o servidor propio | **Solo salen algunos cuadros, y se descartan** |
+| Sin cuenta | Requiere cuenta de Signal | Requiere canal de YouTube | Casi siempre piden cuenta | Contrato | **Sí** |
+| Gratis y sin marca de agua | Sí | Sí | Planes gratis con límites o marca de agua | Pago, con cotización | **Sí** |
+| Dejar visible a una persona | Hay que borrar el difuminado a mano | Se eligen las caras a difuminar | Según el producto | Según el producto | **Doble clic, y vale para todo el video** |
+
+Resguardo es la única de la lista que junta fotos y videos, sin subir el video, sin cuenta y gratis, en español y accesible.
+
+Fuentes (revisadas en diciembre de 2026): [Signal: Blur tools](https://signal.org/blog/blur-tools/) · [YouTube: Blur your videos](https://support.google.com/youtube/answer/9057652) · [Picsart: face blur](https://picsart.com/video-studio/face-blur/) · [Kapwing: blur video](https://www.kapwing.com/tools/blur-video) · [blur.me: comparación de herramientas en línea](https://www.blur.me/blog/blur-online-complete-guide/) · [brighter AI: preguntas frecuentes](https://brighter.ai/frequently-asked-questions). Los planes gratis de los editores en línea cambian seguido; la tabla resume lo que publican sus propios sitios.
 
 Ventajas técnicas:
 

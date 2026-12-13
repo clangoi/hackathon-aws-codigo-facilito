@@ -7,7 +7,7 @@
 <link rel="icon" type="image/webp" href="assets/logo-grande.webp">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Grandstander:wght@700;800;900&family=Quicksand:wght@500;600;700&family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Grandstander:wght@700;800;900&family=Quicksand:wght@500;600;700&family=Fredoka:wght@500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
 <style>
   deck-stage:not(:defined){visibility:hidden}
   :root{
@@ -96,8 +96,32 @@
   .tagline{font:600 var(--type-label)/1 var(--label);color:var(--navy);margin-top:16px;text-align:center}
   .case .lead{font-size:var(--type-subtitle);line-height:1.25;margin-bottom:36px}
 
+  /* Más casos de uso */
+  .uses{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;flex:1;align-content:start}
+  .use{background:var(--white);border-radius:28px;padding:32px 34px;display:flex;flex-direction:column;gap:12px;border-top:10px solid var(--pink)}
+  .use:nth-child(3n+2){border-top-color:var(--teal)} .use:nth-child(3n){border-top-color:var(--orange)}
+  .use .who{font:600 var(--type-label)/1 var(--label);letter-spacing:.08em;text-transform:uppercase;color:var(--navy)}
+  .use h3{font-size:36px;line-height:1.1}
+  .use p{font-size:var(--type-label);color:var(--muted);line-height:1.4}
+  /* Frente al mercado */
+  .market h2{margin-bottom:34px}
+  .cmp{font-size:23px;line-height:1.3;table-layout:fixed}
+  .cmp th{font-size:21px;padding:0 16px 16px 0;vertical-align:bottom}
+  .cmp td{padding:12px 16px 12px 0;color:var(--muted)}
+  .cmp td:first-child{width:21%;color:var(--ink)}
+  .cmp td:last-child,.cmp th:last-child{background:var(--navy);color:var(--white);padding-left:20px;font-weight:700}
+  .cmp th:last-child{color:var(--yellow);border-radius:18px 18px 0 0;padding-top:16px}
+  .cmp tr:last-child td:last-child{border-radius:0 0 18px 18px}
+  .cmp .no{color:#B3261E}
+  .cmp-foot{margin-top:22px;font:700 32px/1.25 var(--display);color:var(--navy)}
+  .src{margin-top:10px;font-size:20px;color:var(--muted)}
   /* 6 · Arquitectura */
-  .arch{display:grid;grid-template-columns:.85fr 60px 1fr 60px 1.1fr 60px 1fr;align-items:center;flex:1}
+  .archdiag{width:100%;flex:1;min-height:0}
+  .archdiag .t1{font:700 26px var(--body);fill:#FFFFFF}
+  .archdiag .t2{font:600 21px var(--body);fill:var(--soft-on-navy)}
+  .archdiag .t3{font:600 20px var(--label);fill:#FFD700;letter-spacing:.04em}
+  .archdiag .grp{font:600 22px var(--label);fill:#FFFFFF;letter-spacing:.06em;text-transform:uppercase}
+  .arch{display:grid;grid-template-columns:.8fr 60px 1fr 60px 1.05fr 60px 1.2fr;align-items:center;flex:1}
   .node{background:var(--white);color:var(--ink);border-radius:28px;padding:30px 28px;display:flex;flex-direction:column;gap:12px;min-height:250px;justify-content:center}
   .node .svc{font:600 var(--type-label)/1 var(--label);letter-spacing:.08em;text-transform:uppercase;color:var(--navy)}
   .node h3{font-size:42px;line-height:1.1}
@@ -108,6 +132,17 @@
   .stack .node{min-height:0;padding:28px 30px}
   .under{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin-top:48px}
   .under div{border-top:4px solid rgba(255,255,255,.35);padding-top:18px;font-size:var(--type-label);color:var(--soft-on-navy);line-height:1.4}
+  .node .icons{display:flex;gap:12px}
+  .node .ico{width:72px;height:72px;border-radius:12px}
+  .node.row{flex-direction:row;align-items:center;gap:22px}
+  .node.row .ico{width:64px;height:64px;flex:none}
+  .node.row > div{display:flex;flex-direction:column;gap:10px}
+  .node.row .svc{white-space:nowrap}
+  .node.row h3{font-size:38px}
+  .under .no{position:relative;display:block;width:48px;height:48px;margin-bottom:12px}
+  .under .no .ico{margin:0}
+  .under .no::after{content:"";position:absolute;left:-6px;right:-6px;top:50%;height:6px;margin-top:-3px;background:var(--yellow);border-radius:3px;transform:rotate(-45deg)}
+  .under .ico{width:48px;height:48px;border-radius:8px;margin-bottom:12px;display:block}
   .under b{display:block;color:var(--white);font:700 var(--type-small)/1.2 var(--body);margin-bottom:6px}
 
   /* 7 · Privacidad */
@@ -126,11 +161,29 @@
   td:first-child{font-weight:700;width:30%}
   td:last-child{color:var(--muted)}
 
+  /* Componentes */
+  .compdiag{width:100%;flex:1;min-height:0}
+  .compdiag .pk{font:600 24px var(--label);fill:var(--navy);letter-spacing:.06em;text-transform:uppercase}
+  .compdiag .cn{font:700 25px "JetBrains Mono",ui-monospace,monospace;fill:var(--ink)}
+  .compdiag .cn2{font:700 24px var(--body);fill:var(--ink)}
+  .compdiag .cd{font:600 22px var(--body);fill:var(--muted)}
+  .compdiag .lk{font:700 22px "JetBrains Mono",ui-monospace,monospace;fill:#C2185B}
+  /* Código */
+  .code{display:grid;grid-template-columns:1.75fr 1fr;gap:64px;flex:1;align-items:center}
+  .code pre{margin:0;background:var(--navy);color:#E8ECFF;border-radius:28px;padding:40px 44px;font:500 25px/1.5 "JetBrains Mono",ui-monospace,monospace;white-space:pre;overflow:hidden;box-shadow:0 24px 48px rgba(0,0,128,.18)}
+  .code pre .c{color:#9FA9E0;font-style:italic}
+  .code pre .k{color:var(--pink);font-weight:700}
+  .code pre .s{color:var(--yellow)}
+  .code pre .f{color:#7FE0D8}
+  .code .file{font:600 var(--type-label)/1 var(--label);color:var(--muted);margin-top:18px}
+  .code .list{font-size:var(--type-small);gap:34px}
+  .code .list b{display:block;font:700 34px/1.15 var(--display);color:var(--navy);margin-bottom:6px}
   /* 9 · Demo */
   .demo{align-items:center;justify-content:center;text-align:center;gap:40px}
-  .demo .url{font:800 64px/1.1 var(--display);background:var(--yellow);color:var(--navy);padding:26px 48px;border-radius:999px}
+  .demo .url{text-decoration:none;cursor:pointer;font:800 64px/1.1 var(--display);background:var(--yellow);color:var(--navy);padding:26px 48px;border-radius:999px}
   .demo .list{align-items:flex-start;text-align:left;margin-top:12px}
   .demo .demo-row{display:flex;align-items:center;gap:72px}
+  .demo .demo-row a{display:block;line-height:0}
   .demo .qr{width:300px;height:300px;background:#fff;border-radius:24px;padding:12px}
 
   /* 10 · Próximos pasos */
@@ -244,43 +297,259 @@
     </div>
   </section>
 
-  <section data-label="Arquitectura en AWS" class="navy">
-    <span class="label">05 · Arquitectura</span>
-    <h2>Arquitectura en AWS</h2>
-    <div class="arch">
-      <div class="node">
-        <span class="svc">AWS Amplify</span>
-        <h3>Página web</h3>
-        <p>Abre los archivos, aplica las máscaras y crea el resultado en el navegador.</p>
-      </div>
-      <div class="arrow" aria-hidden="true"></div>
-      <div class="node">
-        <span class="svc">CloudFront + AWS WAF</span>
-        <h3>Frente de la API</h3>
-        <p>HTTPS global sin caché. Bloquea por IP sobre 2000 peticiones cada 5 minutos y agrega un encabezado secreto que solo él conoce.</p>
-      </div>
-      <div class="arrow" aria-hidden="true"></div>
-      <div class="node">
-        <span class="svc">AWS Lambda · Python</span>
-        <h3>API de detección</h3>
-        <p>FastAPI que solo acepta llamadas del frente. Recibe una copia limpia de la foto, la procesa en memoria y la descarta.</p>
-      </div>
-      <div class="arrow" aria-hidden="true"></div>
-      <div class="stack">
-        <div class="node"><span class="svc">Amazon Rekognition</span><h3>DetectFaces</h3></div>
-        <div class="node"><span class="svc">Amazon DynamoDB</span><h3>Tope diario de uso</h3></div>
-      </div>
+  <section data-label="Más casos de uso" class="paper">
+    <span class="label">05 · Más casos de uso</span>
+    <h2>Para quién más sirve</h2>
+    <div class="uses">
+      <div class="use"><span class="who">Colegios y jardines</span><h3>Fotos del acto en la web</h3><p>Publicar actos, salidas y ferias sin exponer a estudiantes sin autorización de imagen.</p></div>
+      <div class="use"><span class="who">Familias</span><h3>Cumpleaños y paseos</h3><p>Compartir en redes o en el grupo familiar cubriendo a los amigos y primos de los hijos.</p></div>
+      <div class="use"><span class="who">Clubes y talleres</span><h3>Partidos y campamentos</h3><p>Subir el video de la categoría infantil o del campamento scout con cada cara cubierta.</p></div>
+      <div class="use"><span class="who">Fundaciones y hogares</span><h3>Niños bajo protección</h3><p>Mostrar su trabajo sin revelar la identidad de niños que no pueden ser reconocidos.</p></div>
+      <div class="use"><span class="who">Salud y municipios</span><h3>Actividades comunitarias</h3><p>Difundir operativos, jornadas en hospitales pediátricos y actividades de barrio.</p></div>
+      <div class="use"><span class="who">Medios y testigos</span><h3>Noticias y denuncias</h3><p>Proteger a menores y a testigos en fotos de la calle o de una manifestación antes de publicar.</p></div>
     </div>
-    <div class="under">
-      <div><b>IAM mínimo</b>El rol de Lambda solo puede analizar caras con Rekognition y llevar el tope diario.</div>
-      <div><b>URL directa cerrada</b>Sin el encabezado secreto del frente, la URL de Lambda responde 403.</div>
-      <div><b>CloudWatch</b>Registros de errores por 14 días, sin imágenes.</div>
-      <div><b>Sin S3</b>Ningún archivo se sube a un bucket ni queda en disco.</div>
+  </section>
+
+  <section data-label="Frente al mercado" class="market">
+    <span class="label">06 · Frente al mercado</span>
+    <h2>Por qué Resguardo</h2>
+    <table class="cmp">
+      <thead><tr><th></th><th>Signal</th><th>YouTube Studio</th><th>Editores en línea<br>(VEED, Picsart, Kapwing)</th><th>Empresariales<br>(brighter AI)</th><th>Resguardo</th></tr></thead>
+      <tbody>
+        <tr><td>Fotos y videos</td><td class="no">Solo fotos</td><td class="no">Solo videos ya publicados</td><td>Sí</td><td>Sí</td><td>Sí, muchos a la vez</td></tr>
+        <tr><td>Máscara que sigue la cara</td><td class="no">No aplica</td><td>Sí</td><td>En algunos</td><td>Sí</td><td>Sí</td></tr>
+        <tr><td>El video no se sube</td><td>Sí, en el teléfono</td><td class="no">Hay que subirlo a YouTube</td><td class="no">Por lo general se sube</td><td>Nube o servidor propio</td><td>Solo salen algunos cuadros y se descartan</td></tr>
+        <tr><td>Sin cuenta</td><td class="no">Cuenta de Signal</td><td class="no">Canal de YouTube</td><td class="no">Casi siempre piden cuenta</td><td class="no">Contrato</td><td>Sí</td></tr>
+        <tr><td>Gratis, sin marca de agua</td><td>Sí</td><td>Sí</td><td class="no">Plan gratis con límites o marca</td><td class="no">Pago con cotización</td><td>Sí</td></tr>
+        <tr><td>Dejar visible a una persona</td><td class="no">Hay que borrar a mano</td><td>Se eligen las caras</td><td>Según el producto</td><td>Según el producto</td><td>Doble clic, en todo el video</td></tr>
+      </tbody>
+    </table>
+    <p class="cmp-foot">La única de la lista que junta fotos y videos, sin subir el video, sin cuenta y gratis.</p>
+    <p class="src">Fuentes: sitios y ayuda oficial de cada servicio, revisados en diciembre de 2026.</p>
+  </section>
+
+  <section data-label="Arquitectura en AWS" class="navy">
+    <span class="label">07 · Arquitectura</span>
+    <h2>Diagrama de arquitectura</h2>
+    <svg class="archdiag" preserveAspectRatio="xMinYMid meet" viewBox="0 0 1700 700" role="img" aria-labelledby="archdiag-t">
+        <title id="archdiag-t">Diagrama de arquitectura: el navegador carga la página desde AWS Amplify y envía cada foto a CloudFront con AWS WAF; CloudFront la pasa con un encabezado secreto a AWS Lambda en us-east-2, que llama a Rekognition DetectFaces, suma el tope diario en DynamoDB y registra solo códigos de error en CloudWatch. El secreto vive en Parameter Store; no hay S3.</title>
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#FFD700"/></marker></defs>
+        <!-- Usuario -->
+        <image href="assets/aws/mobile-client.svg" x="50" y="300" width="96" height="96"/>
+        <text class="t1" x="98" y="440" text-anchor="middle">Navegador</text>
+        <text class="t2" x="98" y="470" text-anchor="middle">o teléfono</text>
+        <!-- AWS Cloud -->
+        <rect x="230" y="0" width="1468" height="698" rx="6" fill="none" stroke="#FFFFFF" stroke-opacity=".6" stroke-width="2"/>
+        <image href="assets/aws/group-aws-cloud.svg" x="230" y="0" width="44" height="44"/>
+        <text class="grp" x="288" y="30">AWS Cloud</text>
+        <!-- Global -->
+        <rect x="262" y="66" width="420" height="604" rx="6" fill="none" stroke="#FFD700" stroke-width="2" stroke-dasharray="10 8"/>
+        <text class="grp" x="282" y="100" fill="#FFD700">Global · borde de AWS</text>
+        <image href="assets/aws/amplify.svg" x="292" y="140" width="76" height="76"/>
+        <text class="t1" x="390" y="174.0">AWS Amplify</text>
+        <text class="t2" x="390" y="204.0">Hosting de la página</text>
+        <image href="assets/aws/cloudfront.svg" x="292" y="330" width="76" height="76"/>
+        <text class="t1" x="390" y="364.0">Amazon CloudFront</text>
+        <text class="t2" x="390" y="394.0">HTTPS, sin caché</text>
+        <line x1="330" y1="412" x2="330" y2="500" stroke="#FFFFFF" stroke-width="3" stroke-dasharray="6 6"/>
+        <image href="assets/aws/waf.svg" x="292" y="500" width="76" height="76"/>
+        <text class="t1" x="390" y="534.0">AWS WAF</text>
+        <text class="t2" x="390" y="564.0">Tope por IP</text>
+        <!-- Región -->
+        <rect x="712" y="66" width="964" height="604" rx="6" fill="none" stroke="#00A4A6" stroke-width="2" stroke-dasharray="10 8"/>
+        <image href="assets/aws/group-region.svg" x="712" y="66" width="40" height="40"/>
+        <text class="grp" x="766" y="96" fill="#7FE0D8">Región us-east-2 (Ohio)</text>
+        <image href="assets/aws/lambda.svg" x="800" y="300" width="104" height="104"/>
+        <text class="t1" x="852" y="448" text-anchor="middle">AWS Lambda</text>
+        <text class="t2" x="852" y="478" text-anchor="middle">FastAPI · Function URL</text>
+        <rect x="762" y="568" width="68" height="68" rx="16" fill="#FFFFFF"/>
+        <image href="assets/aws/iam-role.svg" x="768" y="574" width="56" height="56"/>
+        <text class="t1" x="846" y="598.0">Rol IAM</text>
+        <text class="t2" x="846" y="628.0">mínimo privilegio</text>
+        <image href="assets/aws/rekognition.svg" x="1196" y="96" width="72" height="72"/>
+        <text class="t1" x="1290" y="128.0">Amazon Rekognition</text>
+        <text class="t2" x="1290" y="158.0">DetectFaces con Image.Bytes</text>
+        <image href="assets/aws/dynamodb.svg" x="1196" y="212" width="72" height="72"/>
+        <text class="t1" x="1290" y="244.0">Amazon DynamoDB</text>
+        <text class="t2" x="1290" y="274.0">Tope diario: un número</text>
+        <image href="assets/aws/cloudwatch.svg" x="1196" y="328" width="72" height="72"/>
+        <text class="t1" x="1290" y="360.0">CloudWatch Logs</text>
+        <text class="t2" x="1290" y="390.0">Solo códigos de error</text>
+        <rect x="1198" y="446" width="70" height="70" rx="16" fill="#FFFFFF"/>
+        <image href="assets/aws/parameter-store.svg" x="1204" y="452" width="58" height="58"/>
+        <text class="t1" x="1284" y="477.0">Parameter Store</text>
+        <text class="t2" x="1284" y="507.0">Secreto de origen</text>
+        <image href="assets/aws/s3.svg" x="1200" y="568" width="64" height="64"/>
+        <text class="t1" x="1286" y="596.0">Sin Amazon S3</text>
+        <text class="t2" x="1286" y="626.0">Nada se guarda</text>
+        <line x1="1194" y1="636" x2="1270" y2="562" stroke="#FFD700" stroke-width="6" stroke-linecap="round"/>
+        <!-- Flujos -->
+        <path d="M150 320 C 220 250, 230 190, 284 180" fill="none" stroke="#FFD700" stroke-width="4" marker-end="url(#ah)"/>
+        <text class="t3" x="40" y="270">1 · carga</text>
+        <path d="M150 360 C 210 360, 230 368, 284 368" fill="none" stroke="#FFD700" stroke-width="4" marker-end="url(#ah)"/>
+        <text class="t3" x="160" y="400">2 · foto</text>
+        <path d="M570 400 L 790 360" fill="none" stroke="#FFD700" stroke-width="4" marker-end="url(#ah)"/>
+        <text class="t3" x="600" y="430">3 · + secreto</text>
+        <path d="M912 330 C 1010 220, 1090 134, 1188 132" fill="none" stroke="#FFD700" stroke-width="4" marker-end="url(#ah)"/>
+        <path d="M912 345 C 1030 290, 1100 248, 1188 248" fill="none" stroke="#FFD700" stroke-width="4" marker-end="url(#ah)"/>
+        <path d="M912 362 C 1030 364, 1110 364, 1188 364" fill="none" stroke="#FFD700" stroke-width="4" marker-end="url(#ah)"/>
+        <path d="M1192 481 C 1060 481, 980 450, 910 405" fill="none" stroke="#FFFFFF" stroke-opacity=".7" stroke-width="3" stroke-dasharray="8 8" marker-end="url(#ah)"/>
+        <text class="t3" x="990" y="512">al desplegar</text>
+      </svg>
+  </section>
+
+  <section data-label="Diagrama de componentes" class="paper">
+    <span class="label">08 · Componentes</span>
+    <h2>Diagrama de componentes</h2>
+    <svg class="compdiag" preserveAspectRatio="xMinYMid meet" viewBox="0 0 1700 700" role="img" aria-labelledby="compdiag-t">
+        <title id="compdiag-t">Diagrama de componentes: en el navegador, app.js usa video-tracks.js, i18n.js y las APIs del navegador, y sw.js hace la página instalable. app.js envía cada foto por HTTPS a la API en Lambda: lambda_handler.py pasa la petición a main.py (FastAPI), que lleva el tope diario en DynamoDB y llama a faces.py, que usa Rekognition.</title>
+        <defs><marker id="ch" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#000080"/></marker></defs>
+        <!-- Navegador -->
+        <rect x="0" y="0" width="740" height="700" rx="18" fill="rgba(0,0,128,.05)" stroke="#000080" stroke-width="2" stroke-dasharray="10 8"/>
+        <text class="pk" x="26" y="40">Navegador · frontend/</text>
+        <rect x="30" y="64" width="680" height="160" rx="14" fill="#FFFFFF" stroke="#000080" stroke-width="3"/>
+        <rect x="658" y="80" width="30" height="36" rx="3" fill="none" stroke="#000080" stroke-width="2.5"/>
+        <rect x="650" y="87" width="16" height="8" fill="#FFFFFF" stroke="#000080" stroke-width="2.5"/>
+        <rect x="650" y="101" width="16" height="8" fill="#FFFFFF" stroke="#000080" stroke-width="2.5"/>
+        <text class="cn" x="54" y="108">index.html + app.js</text>
+        <text class="cd" x="54" y="144">Interfaz, cola de detección y lista de caras.</text>
+        <text class="cd" x="54" y="172">Dibuja las máscaras, graba el video y comparte.</text>
+        <rect x="30" y="268" width="330" height="150" rx="14" fill="#FFFFFF" stroke="#20B2AA" stroke-width="3"/>
+        <rect x="308" y="284" width="30" height="36" rx="3" fill="none" stroke="#20B2AA" stroke-width="2.5"/>
+        <rect x="300" y="291" width="16" height="8" fill="#FFFFFF" stroke="#20B2AA" stroke-width="2.5"/>
+        <rect x="300" y="305" width="16" height="8" fill="#FFFFFF" stroke="#20B2AA" stroke-width="2.5"/>
+        <text class="cn" x="54" y="312">video-tracks.js</text>
+        <text class="cd" x="54" y="348">Une las caras de cada</text>
+        <text class="cd" x="54" y="376">cuadro en pistas.</text>
+        <rect x="380" y="268" width="330" height="150" rx="14" fill="#FFFFFF" stroke="#20B2AA" stroke-width="3"/>
+        <rect x="658" y="284" width="30" height="36" rx="3" fill="none" stroke="#20B2AA" stroke-width="2.5"/>
+        <rect x="650" y="291" width="16" height="8" fill="#FFFFFF" stroke="#20B2AA" stroke-width="2.5"/>
+        <rect x="650" y="305" width="16" height="8" fill="#FFFFFF" stroke="#20B2AA" stroke-width="2.5"/>
+        <text class="cn" x="404" y="312">i18n.js</text>
+        <text class="cd" x="404" y="348">Textos en español</text>
+        <text class="cd" x="404" y="376">e inglés.</text>
+        <rect x="380" y="462" width="330" height="150" rx="14" fill="#FFFFFF" stroke="#20B2AA" stroke-width="3"/>
+        <rect x="658" y="478" width="30" height="36" rx="3" fill="none" stroke="#20B2AA" stroke-width="2.5"/>
+        <rect x="650" y="485" width="16" height="8" fill="#FFFFFF" stroke="#20B2AA" stroke-width="2.5"/>
+        <rect x="650" y="499" width="16" height="8" fill="#FFFFFF" stroke="#20B2AA" stroke-width="2.5"/>
+        <text class="cn" x="404" y="506">sw.js</text>
+        <text class="cd" x="404" y="542">Instalable y abre</text>
+        <text class="cd" x="404" y="570">sin conexión.</text>
+        <rect x="30" y="462" width="330" height="150" rx="14" fill="#FFFFFF" stroke="#45457A" stroke-width="3" stroke-dasharray="8 6"/>
+        <text class="cn" x="54" y="506">APIs del navegador</text>
+        <text class="cd" x="54" y="542">Canvas · MediaRecorder</text>
+        <text class="cd" x="54" y="570">Web Share</text>
+        <path d="M195 224 L195 262" stroke="#000080" stroke-width="3" fill="none" marker-end="url(#ch)"/>
+        <path d="M545 224 L545 262" stroke="#000080" stroke-width="3" fill="none" marker-end="url(#ch)"/>
+        <path d="M30 150 L 12 150 L 12 540 L 24 540" stroke="#000080" stroke-width="3" fill="none" stroke-dasharray="6 6" marker-end="url(#ch)"/>
+        <text class="cd" x="30" y="668">Todo el trabajo de imagen ocurre aquí.</text>
+        <!-- Conector -->
+        <path d="M710 120 L 954 120" stroke="#FF6EB4" stroke-width="5" fill="none" marker-end="url(#ch)"/>
+        <text class="lk" x="835" y="100" text-anchor="middle">HTTPS · POST</text>
+        <text class="lk" x="835" y="156" text-anchor="middle">/detect-faces</text>
+        <text class="cd" x="835" y="184" text-anchor="middle">vía CloudFront</text>
+        <!-- API -->
+        <rect x="960" y="0" width="740" height="700" rx="18" fill="rgba(255,140,0,.07)" stroke="#FF8C00" stroke-width="2" stroke-dasharray="10 8"/>
+        <text class="pk" x="986" y="40">API · backend/app/ en AWS Lambda</text>
+        <rect x="985" y="64" width="690" height="130" rx="14" fill="#FFFFFF" stroke="#FF8C00" stroke-width="3"/>
+        <rect x="1623" y="80" width="30" height="36" rx="3" fill="none" stroke="#FF8C00" stroke-width="2.5"/>
+        <rect x="1615" y="87" width="16" height="8" fill="#FFFFFF" stroke="#FF8C00" stroke-width="2.5"/>
+        <rect x="1615" y="101" width="16" height="8" fill="#FFFFFF" stroke="#FF8C00" stroke-width="2.5"/>
+        <text class="cn" x="1009" y="108">lambda_handler.py</text>
+        <text class="cd" x="1009" y="144">Mangum: adapta el evento de Lambda a FastAPI.</text>
+        <rect x="985" y="236" width="450" height="200" rx="14" fill="#FFFFFF" stroke="#FF8C00" stroke-width="3"/>
+        <rect x="1383" y="252" width="30" height="36" rx="3" fill="none" stroke="#FF8C00" stroke-width="2.5"/>
+        <rect x="1375" y="259" width="16" height="8" fill="#FFFFFF" stroke="#FF8C00" stroke-width="2.5"/>
+        <rect x="1375" y="273" width="16" height="8" fill="#FFFFFF" stroke="#FF8C00" stroke-width="2.5"/>
+        <text class="cn" x="1009" y="280">main.py · FastAPI</text>
+        <text class="cd" x="1009" y="316">Cabeceras, secreto de origen,</text>
+        <text class="cd" x="1009" y="344">CORS y límite de tamaño.</text>
+        <text class="cd" x="1009" y="372">POST /detect-faces y tope diario.</text>
+        <rect x="985" y="478" width="450" height="170" rx="14" fill="#FFFFFF" stroke="#FF8C00" stroke-width="3"/>
+        <rect x="1383" y="494" width="30" height="36" rx="3" fill="none" stroke="#FF8C00" stroke-width="2.5"/>
+        <rect x="1375" y="501" width="16" height="8" fill="#FFFFFF" stroke="#FF8C00" stroke-width="2.5"/>
+        <rect x="1375" y="515" width="16" height="8" fill="#FFFFFF" stroke="#FF8C00" stroke-width="2.5"/>
+        <text class="cn" x="1009" y="522">faces.py</text>
+        <text class="cd" x="1009" y="558">Pillow prepara la imagen;</text>
+        <text class="cd" x="1009" y="586">las cajas pasan a píxeles.</text>
+        <path d="M1210 194 L1210 230" stroke="#000080" stroke-width="3" fill="none" marker-end="url(#ch)"/>
+        <path d="M1210 436 L1210 472" stroke="#000080" stroke-width="3" fill="none" marker-end="url(#ch)"/>
+        <image href="assets/aws/dynamodb.svg" x="1524" y="268" width="64" height="64"/>
+        <text class="cn2" x="1556" y="362" text-anchor="middle">DynamoDB</text>
+        <image href="assets/aws/rekognition.svg" x="1524" y="500" width="64" height="64"/>
+        <text class="cn2" x="1556" y="594" text-anchor="middle">Rekognition</text>
+        <path d="M1435 300 L1514 300" stroke="#000080" stroke-width="3" fill="none" marker-end="url(#ch)"/>
+        <path d="M1435 532 L1514 532" stroke="#000080" stroke-width="3" fill="none" marker-end="url(#ch)"/>
+        <text class="cd" x="1472" y="290" text-anchor="middle">boto3</text>
+        <text class="cd" x="1472" y="522" text-anchor="middle">boto3</text>
+      </svg>
+  </section>
+
+  <section data-label="Código: detectar sin guardar" class="paper">
+    <span class="label">09 · El código</span>
+    <h2>Detectar sin guardar nada</h2>
+    <div class="code">
+      <div>
+<pre><span class="k">@api.post</span>(<span class="s">"/detect-faces"</span>)
+<span class="k">async def</span> <span class="f">detect_faces_endpoint</span>(file: UploadFile):
+    image = <span class="k">await</span> _read(file)        <span class="c"># bytes en memoria</span>
+    <span class="k">if not</span> spend_daily_budget(<span class="s">1</span>):     <span class="c"># tope diario</span>
+        <span class="k">raise</span> HTTPException(<span class="s">429</span>)
+    <span class="k">try</span>:
+        result = detect_faces(rekognition(), image)
+    <span class="k">finally</span>:
+        <span class="k">del</span> image                      <span class="c"># se descarta al responder</span>
+    <span class="k">return</span> result.as_dict()
+
+<span class="k">def</span> <span class="f">detect_faces</span>(client, image):
+    target, w, h = prepare_image(image)  <span class="c"># ≤ 5 MB, sin tocar disco</span>
+    faces = client.<span class="f">detect_faces</span>(
+        Image={<span class="s">"Bytes"</span>: target})[<span class="s">"FaceDetails"</span>]
+    <span class="k">return</span> [to_pixels(f[<span class="s">"BoundingBox"</span>], w, h) <span class="k">for</span> f <span class="k">in</span> faces]</pre>
+        <p class="file">Extracto simplificado · backend/app/main.py y faces.py</p>
+      </div>
+      <ul class="list">
+        <li><div><b>Image.Bytes, no S3</b>La foto viaja dentro de la petición y Rekognition la analiza sin que exista un archivo.</div></li>
+        <li><div><b>Solo cajas de vuelta</b>La respuesta trae posiciones de caras, nunca la imagen.</div></li>
+        <li><div><b>Tope antes de gastar</b>El contador diario se suma en DynamoDB de forma atómica antes de llamar a Rekognition.</div></li>
+      </ul>
+    </div>
+  </section>
+
+  <section data-label="Código: máscaras que siguen la cara">
+    <span class="label">10 · El código</span>
+    <h2>Máscaras que siguen la cara</h2>
+    <div class="code">
+      <div>
+<pre><span class="c">// 4 cuadros por segundo: cada uno viaja como JPEG y se descarta</span>
+cx.<span class="f">drawImage</span>(video, <span class="s">0</span>, <span class="s">0</span>, w, h);
+<span class="k">const</span> blob = <span class="k">await</span> toJpeg(canvas, <span class="s">0.85</span>);
+<span class="k">const</span> { faces } = <span class="k">await</span> <span class="f">postDetect</span>(blob);
+frames.<span class="f">push</span>({ t, faces: faces.<span class="f">map</span>(toBox) });
+
+<span class="c">// video-tracks.js: une la cara con su pista del cuadro anterior,</span>
+<span class="c">// comparando con donde estaba y donde debería estar ahora</span>
+<span class="k">const</span> p = <span class="f">predict</span>(track.keys, frame.t);
+<span class="k">const</span> dist = Math.<span class="f">min</span>(Math.<span class="f">hypot</span>(d.x - last.x, d.y - last.y),
+                      Math.<span class="f">hypot</span>(d.x - p.x, d.y - p.y));
+<span class="k">if</span> (dist &lt;= R * (NEAR + NEAR_GAP * missed)) pairs.<span class="f">push</span>(...);
+
+<span class="c">// Al dibujar: desenfoque recortado a la elipse de la cara</span>
+c.<span class="f">save</span>(); <span class="f">ellipse</span>(c, m); c.<span class="f">clip</span>();
+c.filter = <span class="s">`blur(${m.r * 0.55}px)`</span>;
+c.<span class="f">drawImage</span>(frame, <span class="s">0</span>, <span class="s">0</span>, w, h); c.<span class="f">restore</span>();</pre>
+        <p class="file">Extracto simplificado · frontend/app.js y video-tracks.js</p>
+      </div>
+      <ul class="list">
+        <li><div><b>El video no se sube</b>Solo salen fotos pequeñas de algunos cuadros, una a una.</div></li>
+        <li><div><b>Pistas en el navegador</b>Predice el movimiento y aguanta 1,5 s sin ver la cara.</div></li>
+        <li><div><b>Máscara en canvas</b>El video final se graba en el teléfono con las caras ya cubiertas.</div></li>
+      </ul>
     </div>
   </section>
 
   <section data-label="Compromiso de privacidad" class="paper">
-    <span class="label">06 · Privacidad</span>
+    <span class="label">11 · Privacidad</span>
     <h2>Compromiso de privacidad</h2>
     <div class="rules">
       <div class="rule"><b>01</b><div><h3>Sin almacenamiento</h3><p class="muted">Fotos y videos se procesan en memoria y se descartan.</p></div></div>
@@ -293,7 +562,7 @@
   </section>
 
   <section data-label="Seguridad">
-    <span class="label">07 · Seguridad</span>
+    <span class="label">12 · Seguridad</span>
     <h2>Seguridad</h2>
     <table>
       <thead><tr><th>Riesgo</th><th>Cómo lo cubrimos</th></tr></thead>
@@ -309,11 +578,11 @@
   </section>
 
   <section data-label="Demo" class="demo navy">
-    <span class="label">08 · Demo</span>
+    <span class="label">13 · Demo</span>
     <h2>Demo</h2>
-    <span class="url">resguardo.amplify.app</span>
+    <a class="url" href="https://resguardo.amplify.app" target="_blank" rel="noopener noreferrer">resguardo.amplify.app</a>
     <div class="demo-row">
-    <img class="qr" src="assets/qr-demo.svg" alt="Código QR que abre https://resguardo.amplify.app">
+    <a href="https://resguardo.amplify.app" target="_blank" rel="noopener noreferrer"><img class="qr" src="assets/qr-demo.svg" alt="Código QR que abre https://resguardo.amplify.app"></a>
     <ul class="list">
       <li>Una foto del curso: con doble clic, la profesora queda visible</li>
       <li>Un video corto: cada máscara sigue a su cara</li>
@@ -323,7 +592,7 @@
   </section>
 
   <section data-label="Próximos pasos" class="paper">
-    <span class="label">09 · Lo que sigue</span>
+    <span class="label">14 · Lo que sigue</span>
     <h2>Próximos pasos</h2>
     <div class="next">
       <div class="card"><span class="when">Ahora</span><h3>Límite de llamadas a la vez</h3><p>Pedir más cuota de Lambda para fijar un máximo de llamadas simultáneas, además del WAF y del tope diario.</p></div>
@@ -347,7 +616,12 @@
   "Resguardo encuentra las caras y las cubre en segundos. Tres tipos de máscara. Funciona en el celular, en español e inglés, y se puede usar solo con teclado o con lector de pantalla. No guarda nada.",
   "Cinco pasos: subir, detectar con Rekognition, cubrir, revisar el resultado final y compartir.",
   "Caso típico: la profesora quiere salir en el video y sus estudiantes no. Cada cara aparece una vez en la lista, todas cubiertas. Con un doble clic en la suya, queda visible en todo el video. Con un cuadrado se eligen varias a la vez.",
+  "Sirve a cualquiera que comparta fotos de niños: colegios, familias, clubes, fundaciones que cuidan a niños bajo protección, salud y municipios, y medios que publican fotos de la calle.",
+  "Signal tapa caras solo en fotos y dentro de su app. YouTube exige subir el video. Los editores en línea suben el archivo y piden cuenta o ponen marca de agua. Las soluciones empresariales cobran por contrato. Resguardo junta todo: fotos y videos, sin subir el video, sin cuenta y gratis.",
   "La página está en Amplify y llama a la API por CloudFront con WAF, que bloquea ráfagas por IP. Detrás, FastAPI en Lambda solo acepta ese frente gracias a un encabezado secreto, y llama a DetectFaces de Rekognition. El seguimiento de las caras en el video se hace en el navegador. DynamoDB guarda solo un número por día: el tope diario de 2000 llamadas.",
+  "Por dentro: en el navegador, app.js maneja la interfaz y las máscaras, video-tracks.js arma las pistas e i18n.js los idiomas. La única conexión con AWS es una petición HTTPS por foto. En Lambda, main.py con FastAPI aplica las barreras de seguridad y faces.py habla con Rekognition.",
+  "El corazón del backend: la foto llega como bytes, se cuenta en el tope diario, Rekognition la analiza con Image.Bytes y la borramos al responder. Solo devolvemos posiciones de caras.",
+  "En el video, el navegador envía algunos cuadros como fotos, une las caras en pistas que predicen el movimiento y dibuja el desenfoque sobre cada cara. El video nunca sale del teléfono.",
   "Nuestro compromiso: nada se guarda, el video no se sube, no hay huellas faciales ni cuentas. Y activamos la exclusión de datos de IA de AWS: Amazon tampoco usa las fotos.",
   "Cubrimos los riesgos principales: abuso en tres barreras, archivos maliciosos, inyección de código, respuestas en caché y errores de detección.",
   "Demo en vivo.",
