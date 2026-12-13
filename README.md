@@ -1,2 +1,250 @@
-# hackathon-aws-codigo-facilito
-Repo del equipo Equipo HermanitasMacagi bajo el reto de Impacto Social con el tema especifico Con el tema de cobertura de cara de niños al tomar imágenes
+<p align="center">
+  <img src="frontend/assets/logo-grande.webp" alt="Resguardo" width="160">
+</p>
+
+<h1 align="center">Resguardo</h1>
+
+<p align="center">
+  <b>Cubre el rostro de niñas, niños y adolescentes antes de compartir una foto o un video.</b><br>
+  Sin cuenta, gratis y sin guardar ningún archivo.
+</p>
+
+<p align="center">
+  Hackathon AWS × Código Facilito · Reto de Impacto Social · Equipo HermanitasMacagi
+</p>
+
+| | |
+|---|---|
+| 🌐 **Demo en línea** | https://preview-dsyk--resguardo.amplify.app |
+| 🎬 **Video de presentación** | _(enlace pendiente)_ |
+| 📊 **Pitch** | [`docs/pitch/index.html`](docs/pitch/index.html) |
+| 🔌 **API** | AWS Lambda + Amazon Rekognition ([documentación](backend/README.md)) |
+
+---
+
+## El problema
+
+Todos los días se comparten fotos y videos de menores: actos del colegio, cumpleaños, partidos del club, grupos de WhatsApp del curso. Niñas, niños y adolescentes no deciden dónde aparece su cara ni quién la ve después, y **una foto publicada no se puede recuperar**.
+
+Taparles la cara hoy es difícil:
+
+- Editar cara por cara toma tiempo, y en un video es casi imposible a mano.
+- Muchas herramientas suben la foto completa a sus servidores para procesarla, justo lo que se quiere evitar con imágenes de menores.
+- Las apps de stickers obligan a instalar algo, crear una cuenta o tapar una foto a la vez.
+
+## La solución
+
+Resguardo es una página web (instalable como app) que **encuentra las caras con Amazon Rekognition y las cubre en segundos**. La persona decide cuáles tapar y cómo, revisa el resultado y lo descarga o lo comparte directo a WhatsApp o Instagram.
+
+- **Fotos y videos, muchos a la vez**, desde el computador o el teléfono, incluso con la cámara.
+- **Tres tipos de máscara:** difuminado, pixelado o sticker (emoji), con intensidad y tamaño ajustables.
+- **Lista de caras por archivo:** cada cara aparece con una miniatura. Todas empiezan cubiertas y con un toque se deja visible la que se quiera.
+- **Videos de hasta 1 minuto:** cada máscara sigue su cara cuadro a cuadro.
+- **Revisión obligatoria** con vista previa antes de descargar. Las caras dudosas se confirman a mano.
+- **Descarga en .zip** o envío directo con la hoja de compartir del teléfono.
+- **Sin metadatos:** la descarga no lleva ubicación GPS, fecha ni modelo de cámara.
+
+### Para quién
+
+| Quién | Caso de uso |
+|---|---|
+| **Docentes y colegios** | Publicar la foto del acto en la página del colegio sin exponer a los estudiantes. |
+| **Madres y padres** | Compartir el cumpleaños en redes o en el grupo familiar cubriendo a los amigos de su hijo. |
+| **Clubes deportivos** | Subir el video del partido de la categoría infantil. |
+| **Medios y comunicadores** | Cumplir las normas de protección de la imagen de menores antes de publicar. |
+
+### Caso destacado: dejar visibles a algunas personas
+
+Una profesora quiere aparecer en el video del acto; sus estudiantes no.
+
+1. Sube el video. Amazon Rekognition encuentra las caras y la página arma la lista de caras del archivo: cada persona aparece una vez, aunque se mueva por todo el video.
+2. Todas empiezan cubiertas. Ella toca su propia cara en la lista.
+3. Su cara queda visible durante todo el video y las demás siguen cubiertas, con la máscara siguiendo a cada una.
+
+Las miniaturas de la lista se crean en el navegador y no salen de él.
+
+### Cómo se usa
+
+```mermaid
+flowchart LR
+    A[Subir fotos o videos] --> B[Detectar caras<br/>Amazon Rekognition]
+    B --> C[Elegir qué cubrir<br/>y con qué máscara]
+    C --> D[Revisar con<br/>vista previa]
+    D --> E[Descargar .zip<br/>o compartir]
+```
+
+---
+
+## Arquitectura en AWS
+
+```mermaid
+flowchart LR
+    U([Navegador / teléfono]) -->|HTTPS| AMP[AWS Amplify<br/>Hosting de la página]
+    U -->|"POST /detect-faces<br/>foto JPEG limpia, en memoria"| URL[Lambda Function URL]
+    URL --> L[AWS Lambda<br/>Python 3.12 · FastAPI + Mangum]
+    L -->|DetectFaces| REK[Amazon Rekognition]
+    L -->|contador diario| DDB[(Amazon DynamoDB<br/>resguardo-stats)]
+    L -->|solo códigos de error| CW[Amazon CloudWatch Logs<br/>14 días]
+    IAM[[IAM: rol de mínimo privilegio]] -.-> L
+
+    classDef aws fill:#FF9900,stroke:#232F3E,color:#232F3E;
+    class AMP,URL,L,REK,DDB,CW,IAM aws;
+```
+
+| Servicio | Para qué lo usamos |
+|---|---|
+| **AWS Amplify (Gen 3)** | Aloja la página web estática (`frontend/`) con HTTPS, sin paso de compilación. Configurado en [`amplify.jsonc`](amplify.jsonc). |
+| **AWS Lambda** | API de detección en Python 3.12 (FastAPI adaptada con Mangum), 1024 MB, con una Function URL pública. Escala sola y no cuesta nada mientras nadie la usa. |
+| **Amazon Rekognition** | `DetectFaces` encuentra todas las caras de cada foto o cuadro de video, con su posición y la confianza de la detección. La API también acepta fotos de referencia y usa `CompareFaces` para marcar qué caras son de esas personas ([detalle](backend/README.md#post-detect-faces)). |
+| **Amazon DynamoDB** | Tabla on-demand con **un solo número por día**: cuántas llamadas a Rekognition se hicieron. Pone un tope diario para que un abuso de la API pública no dispare el costo. Cada contador se borra solo a los 2 días (TTL). No guarda IPs ni imágenes. |
+| **AWS IAM** | El rol de la Lambda solo puede llamar a `rekognition:DetectFaces`, `rekognition:CompareFaces`, actualizar el contador de DynamoDB y escribir logs. |
+| **Amazon CloudWatch Logs** | Registro de errores (solo el código del error, nunca la imagen), con retención de 14 días. |
+
+**Por qué no usamos S3:** la promesa central del producto es que ninguna imagen se guarde. Las fotos se envían a Rekognition como bytes dentro de la petición (`Image.Bytes`) y nunca pasan por un bucket ni por el disco.
+
+### Cómo se procesa una foto
+
+```mermaid
+sequenceDiagram
+    participant N as Navegador
+    participant L as Lambda (FastAPI)
+    participant D as DynamoDB
+    participant R as Rekognition
+    N->>N: Reduce a 2400 px, quita EXIF/GPS, re-codifica a JPEG
+    N->>L: POST /detect-faces (foto)
+    L->>D: Suma 1 al contador del día
+    D-->>L: OK (o 429 si se pasó el tope)
+    L->>R: DetectFaces(foto)
+    R-->>L: Cajas de las caras
+    L-->>N: Caras en píxeles
+    Note over L: La foto se descarta de la memoria
+    N->>N: Aplica las máscaras y genera el archivo final
+```
+
+### Cómo se procesa un video
+
+El video **nunca se sube**. El navegador toma hasta 4 cuadros por segundo, los envía uno a uno como fotos pequeñas y descarta cada uno al recibir la respuesta. Luego [`video-tracks.js`](frontend/video-tracks.js) une las caras de cuadros consecutivos en "pistas", predice el movimiento entre cuadros y hace crecer la máscara mientras la cara se mueve. Así cada máscara sigue a su cara aunque Rekognition no la vea en un cuadro (de perfil, borrosa o tapada por un momento), y cada persona aparece una sola vez en la lista de caras. Finalmente el navegador graba el video con las máscaras aplicadas.
+
+---
+
+## Qué tiene de distinto
+
+| | Edición manual | Herramientas en la nube | **Resguardo** |
+|---|---|---|---|
+| Tiempo por foto | Minutos | Segundos | Segundos, en lotes |
+| Videos | Muy lento | Suben el video completo | Solo viajan algunos cuadros, y se descartan |
+| Guarda tus archivos | No | Muchas veces sí | **No, en ninguna parte** |
+| Dejar visible a una persona | A mano | Poco común | Un toque en la lista de caras, y vale para todo el video |
+| Requiere cuenta o instalar | Programa de edición | Generalmente cuenta | No; es una página que se puede instalar |
+
+Ventajas técnicas:
+
+- **Privacidad por diseño, no por política:** el servidor no tiene dónde guardar las fotos. Las subidas se leen en memoria (se desactiva el volcado a disco de `multipart`), no hay bucket, ni colecciones de Rekognition (`IndexFaces`), ni logs con contenido.
+- **Poco consumo de recursos:** el trabajo pesado de imagen (redimensionar, quitar metadatos, aplicar máscaras, codificar el video) lo hace el navegador. La Lambda solo hace de puente con Rekognition, así que cada petición dura poco y cuesta poco.
+- **Escala sola y cuesta cero en reposo:** Lambda, Rekognition y DynamoDB on-demand se cobran por uso. No hay servidores encendidos.
+- **Menos datos por la red:** se envía una copia de máximo 2400 px de cada foto, y de cada video solo algunos cuadros de 1280 px.
+- **Fácil de mantener:** el frontend es HTML, CSS y JavaScript sin compilación; el backend son dos archivos de Python. Todo el despliegue de AWS está en un script que se puede ejecutar varias veces ([`deploy-lambda.sh`](backend/deploy-lambda.sh)).
+- **Probado:** tests del backend con Rekognition simulado y tests del seguimiento de caras en video.
+
+---
+
+## Privacidad y seguridad
+
+| Compromiso | Cómo se cumple |
+|---|---|
+| **Sin almacenamiento** | Fotos y cuadros de video se procesan en memoria y se descartan. Sin S3, sin archivos temporales. |
+| **El video no se sube** | Solo viajan algunos cuadros como fotos, uno a la vez. |
+| **Sin huellas faciales** | No se usan colecciones de Rekognition (`IndexFaces`). Las miniaturas de cada cara se crean en el navegador y no salen de él. |
+| **Sin cuenta** | No se pide nombre, correo ni teléfono. |
+| **Sin metadatos** | El navegador quita EXIF/GPS antes de enviar y la descarga no los incluye. |
+| **AWS no entrena con las fotos** | La cuenta tiene activa la exclusión de uso de datos de servicios de IA para Rekognition. |
+
+| Riesgo | Cómo lo cubrimos |
+|---|---|
+| Abuso de la API pública | Tope diario de llamadas a Rekognition en DynamoDB, sin guardar IPs. |
+| Imágenes "bomba" | Máximo 50 megapíxeles, 15 MB por archivo y 40 MB por petición. |
+| Código inyectado en la página | Content Security Policy estricta: solo código propio, Google Fonts y la API. |
+| Otros sitios usando la API | CORS limitado a las URLs de Amplify del proyecto. |
+| Caras que la detección no ve | Revisión obligatoria con vista previa; se pueden agregar máscaras a mano. |
+| Respuestas en caché | `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`. |
+
+Más detalles en la [política de privacidad](frontend/privacidad.html) y en el [README del backend](backend/README.md#seguridad).
+
+---
+
+## Correrlo localmente
+
+Necesitas Python 3.11+, Node 18+ (solo para los tests) y credenciales de AWS con permiso para `rekognition:DetectFaces` y `rekognition:CompareFaces`.
+
+**Backend** (en `http://localhost:8000`):
+
+```bash
+cd backend
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+AWS_REGION=us-east-2 .venv/bin/uvicorn app.main:app --reload --port 8000
+```
+
+**Frontend** (en `http://localhost:8765`; cuando se abre desde `localhost`, la página usa el backend local):
+
+```bash
+python3 -m http.server 8765 --directory frontend
+```
+
+**Tests:**
+
+```bash
+cd backend && .venv/bin/pip install -r requirements-dev.txt && .venv/bin/python -m pytest
+```
+
+```bash
+node --test frontend/tests/video-tracks.test.js
+```
+
+Los tests del backend usan un Rekognition simulado: no llaman a AWS ni necesitan credenciales.
+
+## Desplegar en AWS
+
+**Backend** (crea o actualiza el rol IAM, la tabla de DynamoDB, la Lambda, su Function URL y la retención de logs):
+
+```bash
+cd backend
+AWS_REGION=us-east-2 ./deploy-lambda.sh
+```
+
+**Frontend** (desde la raíz del repo, con AWS CLI 2.43 o superior):
+
+```bash
+aws amplifygen3 deploy --prebuilt
+```
+
+## Estructura del repositorio
+
+```
+├── amplify.jsonc              Configuración de AWS Amplify (hosting de frontend/)
+├── frontend/                  Página web, sin compilación
+│   ├── index.html             Interfaz
+│   ├── app.js                 Carga de archivos, máscaras, revisión, descarga
+│   ├── video-tracks.js        Seguimiento de caras entre cuadros de video
+│   ├── sw.js, manifest.webmanifest   Instalable como app (PWA)
+│   ├── privacidad.html        Política de privacidad
+│   └── tests/                 Tests del seguimiento de caras (node --test)
+├── backend/                   API de detección
+│   ├── app/main.py            Rutas, límites, CORS, tope diario (DynamoDB)
+│   ├── app/faces.py           Llamadas a Rekognition y cálculo de coincidencias
+│   ├── app/lambda_handler.py  Entrada para AWS Lambda (Mangum)
+│   ├── deploy-lambda.sh       Despliegue completo en AWS
+│   └── tests/                 Tests con Rekognition simulado
+└── docs/pitch/                Presentación del proyecto
+```
+
+## Próximos pasos
+
+- **Más control de uso:** subir la cuota de concurrencia de Lambda para fijar un máximo de llamadas simultáneas.
+- **Versión de producción:** dominio definitivo y más capacidad para atender colegios completos.
+- **Pilotos con colegios:** probar con cursos reales y medir cuántas fotos se protegen antes de publicarse.
+- **Más idiomas y accesibilidad:** inglés y portugués, y uso completo con lector de pantalla.
+
+## Equipo
+
+**Equipo HermanitasMacagi** · Hackathon AWS × Código Facilito, reto de Impacto Social.
