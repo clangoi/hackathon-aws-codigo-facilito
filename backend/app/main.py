@@ -11,7 +11,8 @@ from functools import lru_cache
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 from starlette.formparsers import MultiPartParser
@@ -32,7 +33,32 @@ ALLOWED_ORIGIN_REGEX = os.getenv("ALLOWED_ORIGIN_REGEX") or None
 
 log = logging.getLogger("resguardo")
 
-app = FastAPI(title="Resguardo API", version="0.1.0")
+# Interactive docs (/docs, /redoc, /openapi.json) only when ENABLE_DOCS=1, never by default in production.
+_docs = os.getenv("ENABLE_DOCS") == "1"
+app = FastAPI(
+    title="Resguardo API", version="0.1.0",
+    docs_url="/docs" if _docs else None, redoc_url="/redoc" if _docs else None,
+    openapi_url="/openapi.json" if _docs else None,
+)
+
+# Whole request: one photo plus up to 10 references. Checked before the body is read.
+MAX_REQUEST_BYTES = 40 * 1024 * 1024
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",  # responses describe faces in someone's photo: never cache them
+}
+
+
+@app.middleware("http")
+async def limits_and_headers(request: Request, call_next):
+    length = request.headers.get("content-length")
+    if length and length.isdigit() and int(length) > MAX_REQUEST_BYTES:
+        response = JSONResponse({"detail": "La petición es demasiado grande."}, status_code=413)
+    else:
+        response = await call_next(request)
+    response.headers.update(SECURITY_HEADERS)
+    return response
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,

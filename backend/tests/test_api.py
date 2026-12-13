@@ -182,3 +182,30 @@ def test_cors_origin_regex(monkeypatch):
     finally:
         monkeypatch.delenv("ALLOWED_ORIGINS"); monkeypatch.delenv("ALLOWED_ORIGIN_REGEX")
         importlib.reload(main)
+
+
+def test_docs_are_hidden_by_default(client):
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == 404
+
+
+def test_security_headers(client):
+    r = client.get("/health")
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["cache-control"] == "no-store"
+    assert r.headers["referrer-policy"] == "no-referrer"
+
+
+def test_oversized_request_is_413(client, monkeypatch):
+    use(monkeypatch, FakeRekognition([]))
+    r = client.post("/detect-faces", content=b"x", headers={"content-length": str(main.MAX_REQUEST_BYTES + 1), "content-type": "multipart/form-data; boundary=x"})
+    assert r.status_code == 413
+
+
+def test_decompression_bomb_is_rejected(client, monkeypatch):
+    fake = FakeRekognition([])
+    use(monkeypatch, fake)
+    buf = io.BytesIO()
+    Image.new("1", (8000, 7000)).save(buf, format="PNG")  # 56 MP in a tiny file
+    r = client.post("/detect-faces", files={"file": ("bomb.png", buf.getvalue(), "image/png")})
+    assert r.status_code == 400

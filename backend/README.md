@@ -127,6 +127,17 @@ URL actual: `https://yr7l5pqb4vxhxvfru23podzzke0zsgim.lambda-url.us-east-2.on.aw
 
 **Límite de tamaño:** Lambda acepta peticiones de hasta 6 MB. Una foto JPEG de 2400 px más algunas referencias suele quedar bajo ese límite.
 
+## Seguridad
+
+- **Sin documentación pública:** `/docs`, `/redoc` y `/openapi.json` están apagados (se encienden con `ENABLE_DOCS=1` para desarrollo).
+- **Límites:** máximo 40 MB por petición, 15 MB por archivo y 50 megapíxeles por imagen (frena imágenes "bomba" que crecen en memoria).
+- **Cabeceras:** `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` y `Cache-Control: no-store` en todas las respuestas.
+- **CORS:** solo `localhost:8765` y las URLs de `resguardo.amplify.app`.
+- **IAM mínimo:** el rol de Lambda solo puede usar `DetectFaces`, `CompareFaces` y escribir logs.
+- **Logs:** se guardan 14 días y solo con códigos de error, nunca imágenes.
+- **Dependencias:** versiones exactas en `requirements-lambda.txt`, revisadas con `pip-audit -r requirements-lambda.txt`.
+- **Página:** tiene Content Security Policy; solo carga su propio `app.js`, Google Fonts y este backend. Si cambia la URL del backend, actualiza `connect-src` en `frontend/index.html`.
+
 ## Pendiente
 
 - Videos: `POST /videos`, `GET /videos/{job_id}` y `GET /videos/{job_id}/result`.

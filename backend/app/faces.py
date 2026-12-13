@@ -17,6 +17,10 @@ from PIL import Image, UnidentifiedImageError
 REKOGNITION_MAX_BYTES = 5 * 1024 * 1024
 # Two boxes are the same face when they overlap more than this (intersection over union).
 IOU_MATCH = 0.5
+# Largest image accepted, in pixels (about 8000 x 6000). Stops "decompression bombs":
+# small files that expand to huge images in memory.
+MAX_PIXELS = 50_000_000
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 
 
 class InvalidImage(ValueError):
@@ -59,12 +63,14 @@ def prepare_image(data: bytes) -> tuple[bytes, int, int]:
     """
     try:
         with Image.open(io.BytesIO(data)) as im:
-            im.load()
             width, height = im.size
+            if width * height > MAX_PIXELS:  # checked from the header, before decoding
+                raise InvalidImage("image too large")
+            im.load()
             if len(data) <= REKOGNITION_MAX_BYTES and im.format in ("JPEG", "PNG"):
                 return data, width, height
             rgb = im.convert("RGB")
-    except (UnidentifiedImageError, OSError) as exc:
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
         raise InvalidImage(str(exc)) from exc
 
     scale = 1.0

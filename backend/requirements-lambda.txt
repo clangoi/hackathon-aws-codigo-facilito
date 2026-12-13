@@ -1,6 +1,7 @@
 # Packages bundled into the Lambda zip. boto3 is already in the Lambda Python runtime,
 # and the function gets credentials from its IAM role (no aws login, so no crt extra).
-fastapi>=0.115
-mangum>=0.19
-python-multipart>=0.0.9
-pillow>=10.4
+# Exact versions so every deploy ships the same, already audited code (pip-audit -r requirements-lambda.txt).
+fastapi==0.168.0
+mangum==0.22.0
+python-multipart==0.0.34
+pillow==13.0.0

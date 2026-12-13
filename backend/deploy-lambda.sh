@@ -36,10 +36,10 @@ aws_ iam attach-role-policy --role-name "$ROLE" --policy-arn arn:aws:iam::aws:po
 aws_ iam put-role-policy --role-name "$ROLE" --policy-name rekognition-faces --policy-document \
   '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["rekognition:DetectFaces","rekognition:CompareFaces"],"Resource":"*"}]}'
 
-# ---------- Package (Linux x86_64 wheels, Python 3.12) ----------
+# ---------- Package (Linux x86_64 wheels, Python 3.12; Lambda runs Amazon Linux 2023, glibc 2.34) ----------
 echo "→ Building package"
 rm -rf "$BUILD" && mkdir -p "$BUILD/pkg"
-python3 -m pip install -q --target "$BUILD/pkg" --platform manylinux2014_x86_64 --implementation cp \
+python3 -m pip install -q --target "$BUILD/pkg" --platform manylinux2014_x86_64 --platform manylinux_2_28_x86_64 --implementation cp \
   --python-version 3.12 --only-binary=:all: -r "$HERE/requirements-lambda.txt"
 cp -r "$HERE/app" "$BUILD/pkg/"
 find "$BUILD/pkg" -name '__pycache__' -type d -prune -exec rm -rf {} +
@@ -84,6 +84,10 @@ if ! URL=$(aws_ lambda get-function-url-config --function-name "$FUNCTION" --que
   aws_ lambda add-permission --function-name "$FUNCTION" --statement-id public-url-invoke \
     --action lambda:InvokeFunction --principal '*' --invoked-via-function-url >/dev/null 2>&1 || true
 fi
+
+# ---------- Logs: keep only 14 days (they hold error codes, never images) ----------
+aws_ logs create-log-group --log-group-name "/aws/lambda/$FUNCTION" 2>/dev/null || true
+aws_ logs put-retention-policy --log-group-name "/aws/lambda/$FUNCTION" --retention-in-days 14
 
 rm -rf "$BUILD/pkg"
 echo "✓ Backend URL: ${URL%/}"
