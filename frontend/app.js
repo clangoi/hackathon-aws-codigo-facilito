@@ -26,7 +26,7 @@
   const MAX_FILES = 50, DETECT_CONCURRENCY = 3, MAX_SIDE = 2400;
   // Videos: the browser samples frames, the backend finds faces in them, video-tracks.js follows
   // each face between samples. The video file itself is never uploaded.
-  const MAX_VIDEO_SECONDS = 60, MAX_SAMPLES = 120, MIN_STEP = 0.5, VIDEO_SIDE = 1280, REF_EVERY = 3;
+  const MAX_VIDEO_SECONDS = 60, MAX_SAMPLES = 240, MIN_STEP = 0.25, VIDEO_SIDE = 1280, REF_EVERY = 6;
   const Tracks = window.ResguardoTracks;
   // sel: the selected mask (photo) or track (video), or null
   const state = { mode: 'blur', intensity: 80, sticker: EMOJIS[1], customSticker: null, items: [], current: null, sel: null, cover: 'all', refs: [] };
@@ -335,7 +335,7 @@
     item.status = 'detecting'; item.progress = 0; item.warn = false; refresh();
     try {
       if (v.readyState < 2) await once(v, 'loadeddata');
-      // Samples at 0, step, 2·step… : every half second, fewer per second in long videos
+      // Samples at 0, step, 2·step… : 4 per second (up to MAX_SAMPLES), so masks follow faces closely
       const n = Math.max(1, Math.min(MAX_SAMPLES, Math.ceil(item.duration / MIN_STEP)));
       const step = item.duration / n;
       const refs = usingRefs() ? state.refs.slice() : [];
@@ -351,7 +351,7 @@
         const t = Number.isFinite(shown) && Math.abs(shown - target) < step / 2 ? shown : target;
         cx.drawImage(v, 0, 0, item.w, item.h);
         const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
-        // Comparing with the references in every frame would multiply the cost: every few frames is enough
+        // Comparing with the references in every frame would multiply the cost: every 1.5 s is enough
         const useRefs = refs.length && i % REF_EVERY === 0 ? refs : [];
         const p = postDetect(blob, useRefs)
           .then(({ faces = [], references_without_face = [] }) => {

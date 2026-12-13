@@ -3,19 +3,19 @@
 // consecutive samples into "tracks" and gives each track's position at any time, so a mask
 // follows its face between samples. Pure functions: no DOM, tested with Node.
 (function (root) {
-  // A face may be missing from this many samples in a row and still continue the same track
-  // (detectors miss faces in profile, blurred by motion, or partly covered).
-  const MAX_GAP = 3;
+  // A face may be missing from this many samples in a row (1.5 s at 4 samples per second) and
+  // still continue the same track (detectors miss faces in profile, blurred by motion, or partly covered).
+  const MAX_GAP = 6;
   // A face counts as one of the "keep visible" people only if CompareFaces matched it in at
   // least half of the samples where it was compared. A single lucky match is not enough.
   const KEEP_RATIO = 0.5;
 
   // Two detections are linked without question when the face moved less than this many radii
   // (plus more per missed sample). Faces in a crowd sit about two radii apart, so this stays small.
-  const NEAR = 1.2, NEAR_GAP = 0.6;
+  const NEAR = 1.2, NEAR_GAP = 0.3;
   // A face moving fast (someone walking) can move farther between samples. That longer link is
   // accepted only when it is unambiguous: within FAR radii, and no other face or track nearly as close.
-  const FAR = 3, FAR_GAP = 1.5, CLEAR = 1.5;
+  const FAR = 3, FAR_GAP = 0.75, CLEAR = 1.5;
 
   /**
    * frames: [{ t, compared, faces: [{ x, y, r, match }] }], sorted by t (seconds).
@@ -102,7 +102,7 @@
     // the face was missed in some samples, for how it may have moved meanwhile
     const moved = Math.hypot(b.x - a.x, b.y - a.y), R = Math.max(a.r, b.r);
     const missed = Math.max(0, Math.round((b.t - a.t) / step) - 1);
-    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, r: R * (1 + 0.15 * missed) + moved * 0.25 };
+    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, r: R * (1 + 0.075 * missed) + moved * 0.25 };
   }
 
   const api = { build, at, MAX_GAP, KEEP_RATIO };

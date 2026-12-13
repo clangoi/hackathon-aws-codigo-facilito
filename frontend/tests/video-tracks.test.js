@@ -20,14 +20,16 @@ test('two faces stay separate tracks', () => {
 });
 
 test('a face missed in up to MAX_GAP samples continues the same track', () => {
-  const frames = [0, 1, 2, 3, 4].map(t => ({ t, compared: false, faces: t === 0 || t === 4 ? [face(100, 100)] : [] }));
+  const last = T.MAX_GAP + 1;
+  const frames = Array.from({ length: last + 1 }, (_, t) => ({ t, compared: false, faces: t === 0 || t === last ? [face(100, 100)] : [] }));
   const tracks = T.build(frames);
   assert.strictEqual(tracks.length, 1);
-  assert.ok(T.at(tracks[0].keys, 2, 1)); // covered during the gap
+  assert.ok(T.at(tracks[0].keys, last / 2, 1)); // covered during the gap
 });
 
 test('a longer gap starts a new track', () => {
-  const frames = [0, 1, 2, 3, 4, 5].map(t => ({ t, compared: false, faces: t === 0 || t === 5 ? [face(100, 100)] : [] }));
+  const last = T.MAX_GAP + 2;
+  const frames = Array.from({ length: last + 1 }, (_, t) => ({ t, compared: false, faces: t === 0 || t === last ? [face(100, 100)] : [] }));
   assert.strictEqual(T.build(frames).length, 2);
 });
 
