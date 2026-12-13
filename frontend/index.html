@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Content Security Policy: only this site's own script, Google Fonts and the backend.
      Update connect-src if the backend URL changes. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data:; media-src blob:; connect-src 'self' https://yr7l5pqb4vxhxvfru23podzzke0zsgim.lambda-url.us-east-2.on.aws http://localhost:8000; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data:; media-src blob:; connect-src 'self' https://yr7l5pqb4vxhxvfru23podzzke0zsgim.lambda-url.us-east-2.on.aws http://localhost:8000; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#000080">
 <title>Resguardo · Protege el rostro de niñas, niños y adolescentes</title>
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
@@ -81,6 +83,8 @@
   .promise span::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--pink)}
   .promise span:nth-child(2)::before{background:var(--teal)}
   .promise span:nth-child(3)::before{background:var(--orange)}
+  .impact{margin-top:18px;font-size:15px;color:var(--muted)}
+  .impact b{font:800 26px/1 var(--display);color:var(--blue);margin-right:6px}
 
   /* Hero visual: logo */
   .hero-art{display:grid;place-items:center}
@@ -107,6 +111,9 @@
   .drop:hover,.drop.over{background:var(--butter-soft)}
   .drop h3{font-size:26px;font-weight:700}
   .drop p{color:var(--muted);max-width:40ch}
+  .drop-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+  .drop-actions .btn{cursor:pointer}
+  .drop .cam-note{font-size:12.5px;max-width:44ch}
   .drop .formats{font:600 11.5px/1 var(--mono);letter-spacing:.06em;color:var(--muted)}
   .editor{position:relative;flex:1;display:grid;place-items:center;min-height:360px;min-width:0}
   .loading{font-weight:700;color:var(--muted)}
@@ -189,12 +196,13 @@
   .step-head h3{font-size:18px;font-weight:700}
   .step.locked{opacity:.45;pointer-events:none}
 
-  .seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:5px}
+  .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:5px}
   .seg button{border:0;background:transparent;border-radius:8px;min-height:40px;font-weight:700;font-size:14.5px}
   .seg button[aria-pressed="true"]{background:var(--blue);color:var(--white)}
 
   .field{display:flex;flex-direction:column;gap:8px}
   .blur-preview{position:relative;height:104px;border-radius:12px;background:#DDF2F6;border:1px solid var(--rule);display:grid;place-items:center;overflow:hidden}
+  .bp-pixel{width:64px;height:76px;image-rendering:pixelated;border-radius:6px}
   .blur-preview .tag{position:absolute;left:10px;top:10px;font-size:10px}
   .bp-face{--blur:13px;position:relative;width:64px;height:76px;border-radius:50%;background:#FFDAB9;box-shadow:inset 0 -6px 0 rgba(160,82,45,.18);filter:blur(var(--blur));transition:filter .15s}
   .bp-face i{position:absolute;top:30px;width:8px;height:10px;border-radius:50%;background:#0B0B5C}
@@ -242,6 +250,9 @@
   .privacy{background:var(--blue);color:var(--white);border-top:0}
   .privacy .tag{color:var(--butter)}
   .privacy .head p{color:#D5DCF2}
+  .privacy-more{margin-top:28px}
+  .privacy .btn.ghost{color:var(--white);border-color:var(--white)}
+  .privacy .btn.ghost:hover{background:rgba(255,255,255,.12)}
   .rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;border-top:1px solid rgba(255,255,255,.22)}
   @media (max-width:720px){.rules{grid-template-columns:minmax(0,1fr)}}
   .rules div{padding:24px 24px 24px 0;border-bottom:1px solid rgba(255,255,255,.22);display:grid;grid-template-columns:48px minmax(0,1fr);gap:4px 12px}
@@ -289,7 +300,7 @@
     <a class="brand" href="#"><img class="logo" src="assets/logo.webp" alt="" width="34" height="34">Resguardo</a>
     <nav class="links" aria-label="Principal">
       <a href="#como-funciona">Cómo funciona</a>
-      <a href="#privacidad">Privacidad</a>
+      <a href="privacidad.html">Privacidad</a>
       <a class="btn" href="#herramienta">Proteger una foto</a>
     </nav>
   </div>
@@ -310,6 +321,7 @@
         <span>Sin crear cuenta</span>
         <span>Gratis</span>
       </div>
+      <p class="impact" id="impact" hidden aria-live="polite"><b id="impactNum"></b> fotos y videos ya protegidos con Resguardo</p>
     </div>
 
     <div class="hero-art reveal d2">
@@ -330,12 +342,18 @@
       <div class="tool">
         <div class="stage" id="stage">
           <div class="editor" id="editor">
-            <label class="drop" id="drop" for="file">
+            <div class="drop" id="drop">
               <span class="tag">Arrastra aquí o haz clic</span>
               <h3>Sube fotos o videos</h3>
               <p>Puedes elegir muchos a la vez. Los archivos se procesan y se descartan: no quedan guardados en ningún servidor.</p>
+              <div class="drop-actions">
+                <label class="btn" for="file">Elegir archivos</label>
+                <label class="btn ghost" for="camPhoto">Tomar foto</label>
+                <label class="btn ghost" for="camVideo">Grabar video</label>
+              </div>
+              <p class="cam-note">Con la cámara, la foto o el video llega directo aquí para protegerlo; en la mayoría de los teléfonos no queda guardado en tu galería.</p>
               <span class="formats">JPG · PNG · WEBP · MP4 · MOV · videos de hasta 1 minuto · hasta 50 archivos</span>
-            </label>
+            </div>
             <div class="canvas-wrap" id="canvasWrap">
               <canvas id="canvas" aria-label="Vista previa. Haz clic sobre un rostro para cubrirlo."></canvas>
               <div class="vbar" id="vbar" hidden>
@@ -354,6 +372,9 @@
             <div class="thumbs" id="thumbs"></div>
           </div>
           <input type="file" id="file" accept="image/*,video/*" multiple hidden>
+          <!-- On phones, capture opens the camera directly; the shot goes to the page, not to the gallery -->
+          <input type="file" id="camPhoto" accept="image/*" capture="environment" hidden>
+          <input type="file" id="camVideo" accept="video/*" capture="environment" hidden>
         </div>
 
         <div class="panel">
@@ -375,10 +396,11 @@
             <div class="step-head"><h3>Tipo de máscara</h3><span class="tag">Paso 2</span></div>
             <div class="seg" role="group" aria-label="Tipo de máscara">
               <button type="button" data-mode="blur" aria-pressed="true">Difuminado</button>
+              <button type="button" data-mode="pixel" aria-pressed="false">Pixelado</button>
               <button type="button" data-mode="sticker" aria-pressed="false">Sticker</button>
             </div>
             <div class="field" id="blurField">
-              <div class="blur-preview" aria-hidden="true"><span class="tag">Vista previa</span><div class="bp-face" id="bpFace"><i></i><i></i><b></b></div></div>
+              <div class="blur-preview" aria-hidden="true"><span class="tag">Vista previa</span><div class="bp-face" id="bpFace"><i></i><i></i><b></b></div><canvas class="bp-pixel" id="bpPixel" width="64" height="76" hidden></canvas></div>
               <div class="field-row"><label for="intensity">Intensidad</label><output id="intensityOut">80%</output></div>
               <input type="range" id="intensity" min="50" max="100" value="80">
             </div>
@@ -419,6 +441,7 @@
           <div class="step locked" id="downloadStep">
             <div class="step-head"><h3>Descargar</h3><span class="tag">Paso 5</span></div>
             <button class="btn" type="button" id="downloadAll">Descargar todas</button>
+            <button class="btn ghost" type="button" id="share" hidden>Compartir (WhatsApp, Instagram…)</button>
             <button class="btn ghost" type="button" id="download">Descargar solo esta foto</button>
             <button class="btn ghost" type="button" id="reset">Empezar de nuevo</button>
             <p class="note" id="downloadNote">Las imágenes descargadas no incluyen la ubicación ni otros datos de las fotos originales.</p>
@@ -458,8 +481,9 @@
         <div><b>/01</b><h3>Sin almacenamiento</h3><p>Los archivos se procesan en memoria y se descartan al terminar. No hay copias ni respaldos.</p></div>
         <div><b>/02</b><h3>Sin cuenta</h3><p>No pedimos correo, nombre ni teléfono para usar la herramienta.</p></div>
         <div><b>/03</b><h3>Sin metadatos</h3><p>La descarga no incluye ubicación GPS, fecha ni modelo de cámara.</p></div>
-        <div><b>/04</b><h3>Sin entrenamiento</h3><p>Las imágenes no se usan para entrenar modelos ni para ningún otro fin.</p></div>
+        <div><b>/04</b><h3>Sin entrenamiento</h3><p>Nosotros no usamos tus imágenes para entrenar modelos ni para ningún otro fin.</p></div>
       </div>
+      <p class="privacy-more"><a class="btn ghost" href="privacidad.html">Cómo protegemos tus datos, en detalle</a></p>
     </div>
   </section>
 </main>

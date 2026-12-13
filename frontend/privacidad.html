@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#000080">
+<title>Cómo protegemos tus datos · Resguardo</title>
+<meta name="description" content="Qué pasa con tus fotos y videos cuando usas Resguardo, en palabras simples.">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Grandstander:wght@700;800&family=Quicksand:wght@500;600;700&family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --navy:#000080; --peach:#FFDAB9; --yellow:#FFD700; --pink:#FF6EB4; --teal:#20B2AA; --orange:#FF8C00; --sky:#87CEEB;
+    --paper:#FFF9F2; --butter-soft:#FFF1A6; --ink:#0B0B5C; --muted:#45457A; --rule:rgba(0,0,128,.16); --white:#FFFFFF;
+    --display:"Grandstander",system-ui,sans-serif; --body:"Quicksand",system-ui,sans-serif; --mono:"Fredoka",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--peach);color:var(--ink);font:500 17px/1.6 var(--body);-webkit-font-smoothing:antialiased}
+  a{color:inherit}
+  h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance}
+  p{margin:0;text-wrap:pretty}
+  :focus-visible{outline:3px solid var(--navy);outline-offset:3px;border-radius:6px}
+  .wrap{max-width:860px;margin:0 auto;padding:0 clamp(20px,4vw,40px)}
+  .tag{font:600 11.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--navy)}
+  header{border-bottom:1px solid var(--rule)}
+  .nav{display:flex;align-items:center;justify-content:space-between;gap:16px;height:56px}
+  .brand{display:flex;align-items:center;gap:8px;text-decoration:none;font:800 18px/1 var(--display)}
+  .brand img{width:34px;height:34px}
+  .btn{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border-radius:999px;border:2px solid var(--navy);background:var(--navy);color:var(--white);font-weight:700;font-size:14px;text-decoration:none}
+  .btn:hover{background:#00005A}
+  .hero{padding:56px 0 32px;display:flex;flex-direction:column;gap:16px}
+  .hero h1{font-size:clamp(34px,5vw,52px);line-height:1.05}
+  .hero p{font-size:19px;color:var(--muted);max-width:60ch}
+  .flow{display:grid;gap:14px;padding:8px 0 40px;counter-reset:step}
+  .flow article{background:var(--white);border:1px solid var(--rule);border-radius:16px;padding:22px 24px 22px 76px;position:relative}
+  .flow article::before{counter-increment:step;content:counter(step);position:absolute;left:22px;top:20px;width:38px;height:38px;border-radius:50%;background:var(--navy);color:var(--white);display:grid;place-items:center;font:700 18px/1 var(--display)}
+  .flow h2{font-size:21px;margin-bottom:6px}
+  .flow p{color:var(--muted)}
+  section.block{padding:40px 0;border-top:1px solid var(--rule)}
+  section.block h2{font-size:28px;margin:8px 0 18px}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .card{background:var(--white);border:1px solid var(--rule);border-radius:16px;padding:20px 22px}
+  .card h3{font-size:18px;margin-bottom:10px}
+  .card ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;color:var(--muted)}
+  .card.yes{border-top:6px solid var(--teal)} .card.no{border-top:6px solid var(--pink)}
+  .note{background:var(--butter-soft);border-radius:12px;padding:16px 18px;color:var(--ink);font-size:15.5px}
+  .faq details{background:var(--white);border:1px solid var(--rule);border-radius:12px;padding:14px 18px;margin-bottom:10px}
+  .faq summary{font-weight:700;cursor:pointer}
+  .faq details p{margin-top:8px;color:var(--muted)}
+  footer{padding:32px 0 48px;font-size:14px;color:var(--muted);border-top:1px solid var(--rule)}
+  footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
+  @media (max-width:640px){.two{grid-template-columns:1fr}.flow article{padding-left:24px;padding-top:70px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="index.html"><img src="assets/logo.webp" alt="" width="34" height="34">Resguardo</a>
+    <a class="btn" href="index.html#herramienta">Proteger una foto</a>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+    <section class="hero">
+      <span class="tag">Para familias y colegios</span>
+      <h1>Cómo protegemos tus datos</h1>
+      <p>Resguardo existe para cuidar a niñas, niños y adolescentes. Aquí te contamos, sin letra chica, qué pasa con cada foto o video que usas.</p>
+    </section>
+
+    <section class="flow" aria-label="Qué pasa con tu foto, paso a paso">
+      <article>
+        <h2>Tu foto se abre en tu teléfono o computadora</h2>
+        <p>Al elegir una foto o un video, se abre en tu navegador. No hay que crear cuenta ni dar tu nombre, correo o teléfono.</p>
+      </article>
+      <article>
+        <h2>Enviamos una copia limpia para encontrar las caras</h2>
+        <p>Mandamos a nuestro servidor una copia de la foto sin ubicación ni datos de la cámara. En los videos mandamos solo algunos cuadros, nunca el video completo. El servidor la revisa en su memoria, responde dónde están las caras y la descarta. No queda guardada en ningún disco.</p>
+      </article>
+      <article>
+        <h2>La máscara se pone en tu dispositivo</h2>
+        <p>El difuminado, el pixelado o el sticker se aplican en tu navegador. La foto final, ya protegida, no pasa por ningún servidor.</p>
+      </article>
+      <article>
+        <h2>Tú decides qué hacer con ella</h2>
+        <p>La descargas o la compartes directo desde tu teléfono. Cuando cierras la página, no queda nada: ni tus fotos, ni los resultados.</p>
+      </article>
+    </section>
+  </div>
+
+  <section class="block">
+    <div class="wrap">
+      <span class="tag">En resumen</span>
+      <h2>Qué guardamos y qué no</h2>
+      <div class="two">
+        <div class="card no">
+          <h3>No guardamos</h3>
+          <ul>
+            <li>Tus fotos ni tus videos, ni antes ni después de protegerlos.</li>
+            <li>Las fotos de referencia de las personas que quieres dejar visibles.</li>
+            <li>Datos de las caras: no creamos "huellas" de rostros ni listas de personas.</li>
+            <li>Tu nombre, correo, teléfono ni cuenta: no hay que registrarse.</li>
+            <li>La ubicación ni los datos de la cámara de tus fotos.</li>
+          </ul>
+        </div>
+        <div class="card yes">
+          <h3>Sí guardamos</h3>
+          <ul>
+            <li>Un número: cuántos archivos se han protegido en total. No sabemos cuáles ni de quién.</li>
+            <li>Cuántas detecciones se hicieron cada día, para poner un tope y evitar abusos. Es solo un número y se borra a los 2 días.</li>
+            <li>Registros técnicos de errores por 14 días, con el tipo de error y sin imágenes.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="wrap">
+      <span class="tag">Quién nos ayuda</span>
+      <h2>Qué hace Amazon Web Services (AWS)</h2>
+      <p style="color:var(--muted);margin-bottom:14px">Resguardo funciona sobre AWS, el servicio de nube de Amazon. Para encontrar las caras usamos Amazon Rekognition: recibe la copia limpia de la foto, nos dice dónde están las caras y, si elegiste dejar visibles a algunas personas, las compara con sus fotos de referencia. No usamos sus funciones para guardar o reconocer rostros de forma permanente.</p>
+      <p class="note">Amazon Rekognition puede conservar las imágenes que procesa para mejorar sus servicios, salvo que la cuenta tenga activada la exclusión de uso de datos de IA de AWS. Estamos gestionando esa exclusión; mientras no esté activa, no podemos asegurar que AWS no conserve una copia.</p>
+    </div>
+  </section>
+
+  <section class="block faq">
+    <div class="wrap">
+      <span class="tag">Preguntas frecuentes</span>
+      <h2>Lo que más nos preguntan</h2>
+      <details><summary>¿Alguien de Resguardo puede ver mis fotos?</summary><p>No. Las fotos no se guardan, así que no hay dónde mirarlas. El servidor solo las tiene en memoria los segundos que tarda en encontrar las caras.</p></details>
+      <details><summary>¿Se puede quitar el difuminado después?</summary><p>No. La máscara se pinta sobre la imagen y la foto descargada ya no tiene el rostro original. Por eso el difuminado tiene una intensidad mínima del 50%.</p></details>
+      <details><summary>¿La detección puede equivocarse?</summary><p>Sí. Puede no ver caras pequeñas, de perfil o tapadas. Por eso, antes de descargar, la página te muestra cómo quedará cada archivo y te pide revisar los que tienen algo dudoso. Siempre puedes agregar máscaras a mano.</p></details>
+      <details><summary>¿Y si uso la cámara desde la página?</summary><p>La foto o el video llega directo a la página para protegerlo. En la mayoría de los teléfonos no queda guardado en la galería; solo se guarda la versión protegida si tú la descargas.</p></details>
+      <details><summary>¿Cómo sé que es seguro para un colegio?</summary><p>No hay cuentas, no se guardan imágenes y la página solo se conecta a nuestro servidor de detección. Si tu colegio necesita más detalles técnicos, el código está publicado en GitHub.</p></details>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Resguardo · Proyecto para el Hackathon AWS × Código Facilito</span>
+    <a href="index.html#herramienta">Volver a la herramienta</a>
+  </div>
+</footer>
+</body>
+</html>

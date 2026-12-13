@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resguardo · Pitch · Hackathon AWS × Código Facilito</title>
+<link rel="icon" type="image/webp" href="assets/logo-grande.webp">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Grandstander:wght@700;800;900&family=Quicksand:wght@500;600;700&family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  deck-stage:not(:defined){visibility:hidden}
+  :root{
+    /* Marca */
+    --peach:#FFDAB9; --navy:#000080; --yellow:#FFD700; --pink:#FF6EB4; --teal:#20B2AA; --orange:#FF8C00;
+    --paper:#FFF9F2; --ink:#0B0B5C; --muted:#45457A; --rule:rgba(0,0,128,.16); --white:#FFFFFF; --soft-on-navy:#D5DCF2;
+    --display:"Grandstander",system-ui,sans-serif; --body:"Quicksand",system-ui,sans-serif; --label:"Fredoka",system-ui,sans-serif;
+    /* Escala para proyectar a 1920×1080 */
+    --type-hero:132px; --type-title:76px; --type-subtitle:44px; --type-body:34px; --type-small:28px; --type-label:24px;
+    --pad-top:100px; --pad-bottom:90px; --pad-x:110px; --gap-title:56px; --gap-item:28px;
+  }
+  body{margin:0;background:#1a1a3a}
+  section{box-sizing:border-box;padding:var(--pad-top) var(--pad-x) var(--pad-bottom);background:var(--peach);color:var(--ink);font-family:var(--body);font-weight:600;font-size:var(--type-body);line-height:1.4;display:flex;flex-direction:column;overflow:hidden}
+  section *{box-sizing:border-box}
+  h1,h2,h3,p{margin:0}
+  h1,h2,h3{font-family:var(--display);letter-spacing:-.01em;text-wrap:balance}
+  h2{font-size:var(--type-title);line-height:1.05;margin-bottom:var(--gap-title)}
+  p{text-wrap:pretty}
+  .label{font:600 var(--type-label)/1 var(--label);letter-spacing:.1em;text-transform:uppercase;color:var(--navy);margin-bottom:22px}
+  .muted{color:var(--muted)}
+  .navy{background:var(--navy);color:var(--white)}
+  .navy .label{color:var(--yellow)}
+  .navy .muted{color:var(--soft-on-navy)}
+  .paper{background:var(--paper)}
+
+  /* 1 · Portada */
+  .cover{flex-direction:row;align-items:center;gap:80px}
+  .cover .text{flex:1;display:flex;flex-direction:column;gap:36px}
+  .cover h1{font-size:var(--type-hero);line-height:.95}
+  .cover .lead{font-size:var(--type-subtitle);line-height:1.25;max-width:20ch}
+  .cover .meta{font:600 var(--type-small)/1.3 var(--label);color:var(--muted)}
+  .cover img{width:720px;height:720px;object-fit:contain;filter:drop-shadow(0 30px 50px rgba(0,0,128,.22))}
+
+  /* 2 · Problema */
+  .cols3{display:grid;grid-template-columns:repeat(3,1fr);gap:40px;flex:1;align-content:start}
+  .col{display:flex;flex-direction:column;gap:18px;padding-top:28px;border-top:10px solid var(--pink)}
+  .col:nth-child(2){border-top-color:var(--teal)}
+  .col:nth-child(3){border-top-color:var(--orange)}
+  .col h3{font-size:var(--type-subtitle);line-height:1.1}
+  .col p{font-size:var(--type-small);color:var(--muted)}
+  .closing{margin-top:auto;font-size:var(--type-subtitle);font-family:var(--display);line-height:1.2}
+
+  /* 3 · Solución */
+  .split{display:grid;grid-template-columns:1.05fr 1fr;gap:80px;flex:1;align-items:center}
+  .split .lead{font-size:var(--type-subtitle);line-height:1.25;margin-bottom:40px}
+  .list{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:var(--gap-item)}
+  .list li{display:flex;gap:22px;align-items:baseline}
+  .list li::before{content:"";flex:none;width:18px;height:18px;border-radius:50%;background:var(--pink);transform:translateY(-4px)}
+  .list li:nth-child(2)::before{background:var(--teal)}
+  .list li:nth-child(3)::before{background:var(--orange)}
+  .list li:nth-child(4)::before{background:var(--yellow)}
+  .masks{display:grid;grid-template-columns:repeat(3,1fr);gap:28px}
+  .mask{display:flex;flex-direction:column;align-items:center;gap:22px;background:var(--white);border-radius:28px;padding:36px 20px}
+  .face{position:relative;width:190px;height:226px;border-radius:50%;background:var(--peach);box-shadow:inset 0 -10px 0 rgba(160,82,45,.18)}
+  .face::before{content:"";position:absolute;left:-8px;right:-8px;top:-10px;height:90px;border-radius:50% 50% 40% 40%;background:#A0522D}
+  .face i{position:absolute;top:96px;width:22px;height:28px;border-radius:50%;background:var(--ink)}
+  .face i:first-child{left:52px}.face i:nth-child(2){right:52px}
+  .face b{position:absolute;left:50%;bottom:48px;width:70px;height:34px;margin-left:-35px;border:8px solid #FF6347;border-top:0;border-radius:0 0 40px 40px}
+  .face.blur{filter:blur(22px)}
+  .face.pixel{background:none;box-shadow:none;border-radius:0}
+  .face.pixel::before{display:none}
+  .pix{display:grid;grid-template-columns:repeat(5,1fr);width:190px;height:226px;border-radius:24px;overflow:hidden}
+  .pix span:nth-child(odd){background:#F2C7A0}.pix span:nth-child(even){background:#E9B48C}
+  .pix span:nth-child(3n){background:#A0522D}.pix span:nth-child(7n){background:#C98C64}
+  .badge{width:226px;height:226px;border-radius:50%;background:#FCC21B;display:grid;place-items:center}
+  .badge svg{width:150px;height:150px}
+  .mask .name{font:600 var(--type-small)/1 var(--label);color:var(--navy)}
+
+  /* 4 · Cómo funciona */
+  .steps{display:grid;grid-template-columns:repeat(5,1fr);gap:24px;flex:1;align-content:center}
+  .step{background:var(--white);border-radius:28px;padding:40px 30px;display:flex;flex-direction:column;gap:22px;min-height:470px}
+  .num{width:84px;height:84px;border-radius:50%;background:var(--navy);color:var(--white);display:grid;place-items:center;font:800 44px/1 var(--display)}
+  .step:nth-child(2) .num{background:var(--pink)}
+  .step:nth-child(3) .num{background:var(--teal)}
+  .step:nth-child(4) .num{background:var(--orange)}
+  .step:nth-child(5) .num{background:var(--yellow);color:var(--navy)}
+  .step h3{font-size:40px;line-height:1.1}
+  .step p{font-size:var(--type-label);color:var(--muted);line-height:1.4}
+
+  /* 5 · Todas menos algunas */
+  .case{display:grid;grid-template-columns:1fr 1fr;gap:90px;flex:1;align-items:center}
+  .class{position:relative;background:var(--white);border-radius:32px;height:560px;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr;padding:50px;gap:30px;place-items:center}
+  .p{width:150px;height:150px;border-radius:50%}
+  .p.cov{background:var(--peach);filter:blur(16px)}
+  .p.keep{background:var(--peach);box-shadow:0 0 0 10px var(--teal)}
+  .tagline{font:600 var(--type-label)/1 var(--label);color:var(--navy);margin-top:16px;text-align:center}
+  .case .lead{font-size:var(--type-subtitle);line-height:1.25;margin-bottom:36px}
+
+  /* 6 · Arquitectura */
+  .arch{display:grid;grid-template-columns:1fr 90px 1.2fr 90px 1fr;align-items:center;flex:1}
+  .node{background:var(--white);color:var(--ink);border-radius:28px;padding:36px 34px;display:flex;flex-direction:column;gap:14px;min-height:300px;justify-content:center}
+  .node .svc{font:600 var(--type-label)/1 var(--label);letter-spacing:.08em;text-transform:uppercase;color:var(--navy)}
+  .node h3{font-size:42px;line-height:1.1}
+  .node p{font-size:var(--type-label);color:var(--muted);line-height:1.4}
+  .arrow{height:6px;background:var(--yellow);position:relative;margin:0 8px}
+  .arrow::after{content:"";position:absolute;right:-6px;top:50%;transform:translateY(-50%);border-left:24px solid var(--yellow);border-top:16px solid transparent;border-bottom:16px solid transparent}
+  .stack{display:flex;flex-direction:column;gap:24px}
+  .stack .node{min-height:0;padding:28px 30px}
+  .under{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:48px}
+  .under div{border-top:4px solid rgba(255,255,255,.35);padding-top:18px;font-size:var(--type-label);color:var(--soft-on-navy);line-height:1.4}
+  .under b{display:block;color:var(--white);font:700 var(--type-small)/1.2 var(--body);margin-bottom:6px}
+
+  /* 7 · Privacidad */
+  .rules{display:grid;grid-template-columns:repeat(2,1fr);gap:36px 60px;flex:1;align-content:start}
+  .rule{display:grid;grid-template-columns:110px 1fr;gap:28px;align-items:start}
+  .rule b{font:800 64px/1 var(--display);color:var(--pink)}
+  .rule:nth-child(2) b{color:var(--teal)} .rule:nth-child(3) b{color:var(--orange)} .rule:nth-child(4) b{color:var(--yellow)}
+  .rule:nth-child(5) b{color:var(--pink)} .rule:nth-child(6) b{color:var(--teal)}
+  .rule h3{font-size:40px;line-height:1.1;margin-bottom:10px}
+  .rule p{font-size:var(--type-label);line-height:1.4}
+
+  /* 8 · Seguridad */
+  table{border-collapse:collapse;width:100%;font-size:var(--type-small)}
+  th{font:600 var(--type-label)/1.2 var(--label);letter-spacing:.08em;text-transform:uppercase;color:var(--navy);text-align:left;padding:0 24px 18px 0;border-bottom:3px solid var(--navy)}
+  td{padding:22px 24px 22px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+  td:first-child{font-weight:700;width:30%}
+  td:last-child{color:var(--muted)}
+
+  /* 9 · Demo */
+  .demo{align-items:center;justify-content:center;text-align:center;gap:40px}
+  .demo .url{font:800 64px/1.1 var(--display);background:var(--yellow);color:var(--navy);padding:26px 48px;border-radius:999px}
+  .demo .list{align-items:flex-start;text-align:left;margin-top:12px}
+
+  /* 10 · Próximos pasos */
+  .next{display:grid;grid-template-columns:repeat(2,1fr);gap:36px;flex:1;align-content:start}
+  .card{background:var(--white);border-radius:28px;padding:38px 40px;display:flex;flex-direction:column;gap:14px}
+  .card .when{font:600 var(--type-label)/1 var(--label);letter-spacing:.08em;text-transform:uppercase;color:var(--teal)}
+  .card h3{font-size:44px;line-height:1.1}
+  .card p{font-size:var(--type-label);color:var(--muted);line-height:1.4}
+
+  /* 11 · Cierre */
+  .end{align-items:center;justify-content:center;text-align:center;gap:34px}
+  .end img{width:360px;height:360px;object-fit:contain}
+  .end h2{margin:0;font-size:110px}
+  .end p{font-size:var(--type-subtitle)}
+
+  @media (prefers-reduced-motion:no-preference){
+    @keyframes rise{from{opacity:0;transform:translateY(24px)}}
+    [data-deck-active] .rise{animation:rise .6s cubic-bezier(.2,.8,.2,1) both}
+    [data-deck-active] .rise.d2{animation-delay:.12s}
+    [data-deck-active] .rise.d3{animation-delay:.24s}
+  }
+</style>
+</head>
+<body>
+<deck-stage width="1920" height="1080">
+
+  <section data-label="Portada" class="cover">
+    <div class="text">
+      <span class="label">Hackathon AWS × Código Facilito · Impacto social</span>
+      <h1 class="rise">Resguardo</h1>
+      <p class="lead rise d2">Protege el rostro de niñas, niños y adolescentes antes de compartir una foto o un video.</p>
+      <p class="meta">Equipo HermanitasMacagi</p>
+    </div>
+    <img class="rise d3" src="assets/logo-grande.webp" alt="Logo de Resguardo: tres niños con los ojos difuminados dentro de un escudo, con una cámara de video y un candado.">
+  </section>
+
+  <section data-label="El problema" class="paper">
+    <span class="label">01 · El problema</span>
+    <h2>El problema</h2>
+    <div class="cols3">
+      <div class="col">
+        <h3>Se comparten todos los días</h3>
+        <p>Actos del colegio, cumpleaños y grupos de curso: las fotos de menores circulan en WhatsApp y redes sociales.</p>
+      </div>
+      <div class="col">
+        <h3>Sin su consentimiento</h3>
+        <p>Niñas, niños y adolescentes no deciden dónde aparece su cara ni quién la ve después.</p>
+      </div>
+      <div class="col">
+        <h3>Taparlas es difícil</h3>
+        <p>Editar cara por cara toma tiempo, en video es casi imposible, y otras herramientas pueden guardar las fotos en sus servidores.</p>
+      </div>
+    </div>
+    <p class="closing">Una foto publicada no se puede recuperar.</p>
+  </section>
+
+  <section data-label="Nuestra solución">
+    <span class="label">02 · La solución</span>
+    <h2>Nuestra solución</h2>
+    <div class="split">
+      <div>
+        <p class="lead">Una página web que encuentra las caras y las cubre en segundos, sin guardar ningún archivo.</p>
+        <ul class="list">
+          <li>Fotos y videos, muchos a la vez</li>
+          <li>Desde el celular, incluso con la cámara</li>
+          <li>Sin cuenta y gratis</li>
+          <li>Se puede instalar como app</li>
+        </ul>
+      </div>
+      <div class="masks">
+        <div class="mask"><div class="face blur"><i></i><i></i><b></b></div><span class="name">Difuminado</span></div>
+        <div class="mask"><div class="pix"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><span class="name">Pixelado</span></div>
+        <div class="mask"><div class="badge"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="35" cy="40" r="7" fill="#0B0B5C"/><circle cx="65" cy="40" r="7" fill="#0B0B5C"/><path d="M28 60 Q50 82 72 60" stroke="#0B0B5C" stroke-width="7" fill="none" stroke-linecap="round"/></svg></div><span class="name">Sticker</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section data-label="Cómo funciona" class="paper">
+    <span class="label">03 · Cómo funciona</span>
+    <h2>Cómo funciona</h2>
+    <div class="steps">
+      <div class="step"><span class="num">1</span><h3>Subir</h3><p>Fotos y videos de hasta 1 minuto, o directo desde la cámara.</p></div>
+      <div class="step"><span class="num">2</span><h3>Detectar</h3><p>Amazon Rekognition encuentra todas las caras. En video, seguimos cada cara cuadro a cuadro.</p></div>
+      <div class="step"><span class="num">3</span><h3>Cubrir</h3><p>Difuminado, pixelado o sticker. Se ajusta cada máscara a mano.</p></div>
+      <div class="step"><span class="num">4</span><h3>Revisar</h3><p>Vista previa del resultado final. Las caras dudosas se confirman antes de seguir.</p></div>
+      <div class="step"><span class="num">5</span><h3>Compartir</h3><p>Descarga en .zip o comparte directo a WhatsApp o Instagram.</p></div>
+    </div>
+  </section>
+
+  <section data-label="Dejar visibles a algunas personas">
+    <span class="label">04 · Caso de uso</span>
+    <h2>Dejar visibles a algunas personas</h2>
+    <div class="case">
+      <div>
+        <p class="lead">Una profesora quiere aparecer en la foto del curso; sus estudiantes no.</p>
+        <ul class="list">
+          <li>Se sube una foto de referencia de la profesora</li>
+          <li>Amazon Rekognition compara cada cara con esa foto</li>
+          <li>Su cara queda visible y todas las demás se cubren</li>
+        </ul>
+      </div>
+      <div>
+        <div class="class" aria-label="Ilustración: cinco caras cubiertas y una visible">
+          <span class="p cov"></span><span class="p keep"></span><span class="p cov"></span>
+          <span class="p cov"></span><span class="p cov"></span><span class="p cov"></span>
+        </div>
+        <p class="tagline">Una cara visible, cinco cubiertas</p>
+      </div>
+    </div>
+  </section>
+
+  <section data-label="Arquitectura en AWS" class="navy">
+    <span class="label">05 · Arquitectura</span>
+    <h2>Arquitectura en AWS</h2>
+    <div class="arch">
+      <div class="node">
+        <span class="svc">AWS Amplify</span>
+        <h3>Página web</h3>
+        <p>Abre los archivos, aplica las máscaras y crea el resultado en el navegador.</p>
+      </div>
+      <div class="arrow" aria-hidden="true"></div>
+      <div class="node">
+        <span class="svc">AWS Lambda · Python</span>
+        <h3>API de detección</h3>
+        <p>FastAPI con una URL pública. Recibe una copia limpia de la foto, la procesa en memoria y la descarta.</p>
+      </div>
+      <div class="arrow" aria-hidden="true"></div>
+      <div class="stack">
+        <div class="node"><span class="svc">Amazon Rekognition</span><h3>DetectFaces y CompareFaces</h3></div>
+        <div class="node"><span class="svc">Amazon DynamoDB</span><h3>Solo dos números</h3></div>
+      </div>
+    </div>
+    <div class="under">
+      <div><b>IAM mínimo</b>El rol de Lambda solo puede detectar caras, compararlas y escribir sus contadores.</div>
+      <div><b>CloudWatch</b>Registros de errores por 14 días, sin imágenes.</div>
+      <div><b>Sin S3</b>Ningún archivo se sube a un bucket ni queda en disco.</div>
+    </div>
+  </section>
+
+  <section data-label="Compromiso de privacidad" class="paper">
+    <span class="label">06 · Privacidad</span>
+    <h2>Compromiso de privacidad</h2>
+    <div class="rules">
+      <div class="rule"><b>01</b><div><h3>Sin almacenamiento</h3><p class="muted">Fotos y videos se procesan en memoria y se descartan.</p></div></div>
+      <div class="rule"><b>02</b><div><h3>El video no se sube</h3><p class="muted">Solo viajan algunos cuadros para detectar las caras.</p></div></div>
+      <div class="rule"><b>03</b><div><h3>Sin huellas de rostros</h3><p class="muted">No usamos colecciones de Rekognition ni guardamos datos faciales.</p></div></div>
+      <div class="rule"><b>04</b><div><h3>Sin cuenta</h3><p class="muted">No pedimos nombre, correo ni teléfono.</p></div></div>
+      <div class="rule"><b>05</b><div><h3>Sin metadatos</h3><p class="muted">La descarga no lleva ubicación ni datos de la cámara.</p></div></div>
+      <div class="rule"><b>06</b><div><h3>Explicado simple</h3><p class="muted">Una página para familias y colegios cuenta qué pasa con cada foto.</p></div></div>
+    </div>
+  </section>
+
+  <section data-label="Seguridad">
+    <span class="label">07 · Seguridad</span>
+    <h2>Seguridad</h2>
+    <table>
+      <thead><tr><th>Riesgo</th><th>Cómo lo cubrimos</th></tr></thead>
+      <tbody>
+        <tr><td>Abuso de la API pública</td><td>Tope diario de llamadas a Rekognition, sin guardar IPs.</td></tr>
+        <tr><td>Imágenes "bomba"</td><td>Límite de 50 megapíxeles y 40 MB por petición.</td></tr>
+        <tr><td>Código inyectado en la página</td><td>Content Security Policy: solo código propio, Google Fonts y la API.</td></tr>
+        <tr><td>Otros sitios usando la API</td><td>CORS limitado a la página de Amplify.</td></tr>
+        <tr><td>Caras que la detección no ve</td><td>Revisión obligatoria con vista previa antes de descargar.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section data-label="Demo" class="demo navy">
+    <span class="label">08 · Demo</span>
+    <h2>Demo</h2>
+    <span class="url">preview-dsyk--resguardo.amplify.app</span>
+    <ul class="list">
+      <li>Una foto de curso con "todas menos la profesora"</li>
+      <li>Un video corto con caras en movimiento</li>
+      <li>Revisión y envío por WhatsApp</li>
+    </ul>
+  </section>
+
+  <section data-label="Próximos pasos" class="paper">
+    <span class="label">09 · Lo que sigue</span>
+    <h2>Próximos pasos</h2>
+    <div class="next">
+      <div class="card"><span class="when">Ahora</span><h3>Exclusión de datos de IA en AWS</h3><p>Activar la política de la organización para que Rekognition no conserve las imágenes.</p></div>
+      <div class="card"><span class="when">Ahora</span><h3>Versión de producción</h3><p>Dirección definitiva y más capacidad de Lambda para atender colegios completos.</p></div>
+      <div class="card"><span class="when">Después</span><h3>Pilotos con colegios</h3><p>Probar con cursos reales y medir cuántas fotos se protegen antes de publicarse.</p></div>
+      <div class="card"><span class="when">Después</span><h3>Más idiomas y accesibilidad</h3><p>Inglés y portugués, y uso completo con lector de pantalla.</p></div>
+    </div>
+  </section>
+
+  <section data-label="Gracias" class="end">
+    <img src="assets/logo-grande.webp" alt="Logo de Resguardo">
+    <h2>Gracias</h2>
+    <p class="muted">Resguardo · Equipo HermanitasMacagi</p>
+  </section>
+
+</deck-stage>
+<script type="application/json" id="speaker-notes">
+[
+  "Presentamos Resguardo: una herramienta para cubrir el rostro de menores antes de compartir fotos y videos.",
+  "Las fotos de niños circulan a diario en grupos de curso y redes. Ellos no deciden, y taparlas a mano es lento, sobre todo en video.",
+  "Resguardo encuentra las caras y las cubre en segundos. Tres tipos de máscara. Funciona en el celular y no guarda nada.",
+  "Cinco pasos: subir, detectar con Rekognition, cubrir, revisar el resultado final y compartir.",
+  "Caso típico: la profesora quiere salir en la foto y sus estudiantes no. Con una foto de referencia, CompareFaces la reconoce y deja su cara visible.",
+  "La página está en Amplify. La API es FastAPI en Lambda, que llama a Rekognition. DynamoDB guarda solo dos números: el contador de impacto y el conteo diario.",
+  "Nuestro compromiso: nada se guarda, el video no se sube, no hay huellas faciales ni cuentas.",
+  "Cubrimos los riesgos principales: abuso, archivos maliciosos, inyección de código y errores de detección.",
+  "Demo en vivo.",
+  "Lo inmediato: la exclusión de datos de IA en AWS y pasar a producción. Después, pilotos con colegios.",
+  "Gracias."
+]
+</script>
+<script src="deck-stage.js"></script>
+</body>
+</html>

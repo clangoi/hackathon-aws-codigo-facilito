@@ -80,13 +80,29 @@
   document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
     state.mode = b.dataset.mode;
     document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-    $('blurField').hidden = state.mode !== 'blur';
+    $('blurField').hidden = state.mode === 'sticker';
+    $('bpFace').hidden = state.mode !== 'blur'; $('bpPixel').hidden = state.mode !== 'pixel';
+    updateBlurPreview();
     $('stickerField').hidden = state.mode !== 'sticker';
     state.items.forEach(it => { it.reviewed = false; });
     draw();
   });
   // Same formula as the canvas blur (radius * intensity * 0.55), for a 32px-radius sample face
-  const updateBlurPreview = () => $('bpFace').style.setProperty('--blur', Math.max(6, 32 * (state.intensity / 100) * 0.55) + 'px');
+  // Pixelado: blocks across the face, fewer (bigger) the higher the intensity
+  const pixelCells = () => Math.round(8 - (state.intensity - 50) / 50 * 4);
+  function updateBlurPreview() {
+    $('bpFace').style.setProperty('--blur', Math.max(6, 32 * (state.intensity / 100) * 0.55) + 'px');
+    // Pixel preview: a simple face drawn full size, shrunk to a few cells, shown with sharp pixels
+    const full = document.createElement('canvas'); full.width = 64; full.height = 76;
+    const f = full.getContext('2d');
+    f.fillStyle = '#FFDAB9'; f.beginPath(); f.ellipse(32, 38, 30, 36, 0, 0, Math.PI * 2); f.fill();
+    f.fillStyle = '#A0522D'; f.beginPath(); f.ellipse(32, 14, 30, 14, 0, Math.PI, 0); f.fill();
+    f.fillStyle = '#0B0B5C'; [22, 42].forEach(x => { f.beginPath(); f.ellipse(x, 36, 4, 5, 0, 0, Math.PI * 2); f.fill(); });
+    f.strokeStyle = '#FF6347'; f.lineWidth = 3; f.beginPath(); f.arc(32, 50, 9, 0.15 * Math.PI, 0.85 * Math.PI); f.stroke();
+    const n = pixelCells(), pc = $('bpPixel'), p = pc.getContext('2d');
+    pc.width = n; pc.height = Math.round(n * 1.2);
+    p.drawImage(full, 0, 0, pc.width, pc.height);
+  }
   $('intensity').oninput = e => { state.items.forEach(it => { it.reviewed = false; }); state.intensity = +e.target.value; $('intensityOut').textContent = state.intensity + '%'; updateBlurPreview(); draw(); };
   updateBlurPreview();
 
@@ -155,6 +171,10 @@
   ['dragleave','drop'].forEach(ev => stage.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); const add = $('thumbs').querySelector('.add'); if (add) add.classList.remove('over'); }));
   stage.addEventListener('drop', e => addFiles(e.dataTransfer.files));
   $('file').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+  // Camera (phones): the photo or video arrives here directly and is never written to the gallery
+  ['camPhoto', 'camVideo'].forEach(id => { $(id).onchange = e => { addFiles(e.target.files); e.target.value = ''; }; });
+  // Clicking anywhere on the empty drop area opens the file picker (its buttons do their own thing)
+  drop.addEventListener('click', e => { if (!e.target.closest('label,input,button')) $('file').click(); });
 
   // Hidden <video> elements must be in the page: some browsers don't decode frames otherwise
   function hiddenVideo(src) {
@@ -237,7 +257,11 @@
     for (let attempt = 0; ; attempt++) {
       const resp = await fetch(API_URL + '/detect-faces', { method: 'POST', body: form });
       // 429: too many requests at once (Lambda's limit). Wait and try again.
-      if (resp.status === 429 && attempt < 4) { await sleep(700 * 2 ** attempt); continue; }
+      if (resp.status === 429) {
+        const body = await resp.clone().json().catch(() => null);
+        if (body && body.detail && body.detail.limit === 'daily') { const e = new Error('daily limit'); e.daily = true; throw e; }
+        if (attempt < 4) { await sleep(700 * 2 ** attempt); continue; }
+      }
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       return resp.json();
     }
@@ -276,10 +300,12 @@
       if (!faces.length) item.note = 'No encontramos rostros. Puedes marcarlos a mano con un clic.';
       else if (refs.length && !kept) { item.warn = true; item.note = `Encontramos ${faces.length} rostro${faces.length === 1 ? '' : 's'}, pero ninguno de las personas que quedarán visibles, así que los cubrimos todos. Si sí aparece alguna, selecciona su cara y elige "Dejar esta cara visible".`; }
       else item.note = `Encontramos ${faces.length} rostro${faces.length === 1 ? '' : 's'}` + (kept ? ` y dejamos ${kept} visible${kept === 1 ? '' : 's'}` : '') + '. Revisa que no falte ninguno: puedes agregar más con un clic.';
-    } catch (_) {
+    } catch (e) {
       if (item.removed || token !== item.token) return;
       item.status = 'error'; item.warn = true;
-      item.note = 'No pudimos conectar con el servidor de detección. Puedes cubrir los rostros a mano haciendo clic sobre cada uno.';
+      item.note = e && e.daily
+        ? 'Hoy se alcanzó el límite de detecciones automáticas del servicio. Puedes cubrir los rostros a mano haciendo clic sobre cada uno, o volver mañana.'
+        : 'No pudimos conectar con el servidor de detección. Puedes cubrir los rostros a mano haciendo clic sobre cada uno.';
     }
     if (cur() === item) draw();
   }
@@ -315,7 +341,7 @@
       const c = document.createElement('canvas'); c.width = item.w; c.height = item.h;
       const cx = c.getContext('2d');
       const frames = new Array(n), inflight = new Set(), noFace = new Set();
-      let done = 0, failed = 0;
+      let done = 0, failed = 0, daily = false;
       for (let i = 0; i < n; i++) {
         if (stale()) return;
         const t = Math.min(i * step, Math.max(0, item.duration - 0.05));
@@ -329,14 +355,14 @@
             frames[i] = { t, compared: useRefs.length > 0, faces: faces.map(b => toBox(b, 1.25)) };
             references_without_face.forEach(j => noFace.add(j));
           })
-          .catch(() => { failed++; frames[i] = { t, compared: false, faces: [] }; })
+          .catch(e => { failed++; if (e && e.daily) daily = true; frames[i] = { t, compared: false, faces: [] }; })
           .finally(() => { inflight.delete(p); done++; if (!stale()) { item.progress = done / n; refresh(); } });
         inflight.add(p);
         if (inflight.size >= DETECT_CONCURRENCY) await Promise.race(inflight);
       }
       await Promise.all(inflight);
       if (stale()) return;
-      if (failed === n) throw new Error('no frame analyzed');
+      if (failed === n) { const e = new Error('no frame analyzed'); e.daily = daily; throw e; }
       if (refs.length) markRefs(refs, noFace);
       item.step = step; item.failed = failed;
       item.tracks = item.tracks.filter(t => !t.auto).concat(
@@ -347,10 +373,12 @@
         ? `Encontramos ${auto.length} rostro${auto.length === 1 ? '' : 's'} en el video` + (kept ? ` y dejamos ${kept} visible${kept === 1 ? '' : 's'}` : '') + '. Reproduce el video para revisar que las máscaras sigan cada cara.'
         : 'No encontramos rostros en el video. Puedes agregar una máscara fija con un clic.')
         + (failed ? ` No pudimos analizar ${failed} de ${n} momentos del video: revísalo con atención antes de descargar.` : '');
-    } catch (_) {
+    } catch (e) {
       if (stale()) return;
       item.status = 'error'; item.warn = true;
-      item.note = 'No pudimos analizar el video. Puedes agregar máscaras fijas con un clic sobre cada rostro.';
+      item.note = e && e.daily
+        ? 'Hoy se alcanzó el límite de detecciones automáticas del servicio. Puedes agregar máscaras fijas con un clic sobre cada rostro, o volver mañana.'
+        : 'No pudimos analizar el video. Puedes agregar máscaras fijas con un clic sobre cada rostro.';
     }
     if (cur() === item) draw();
   }
@@ -382,15 +410,19 @@
       c.drawImage(src, 0, 0, it.w, it.h);
       c.drawImage(src, 0, 0, it.w, it.h);
       c.filter = 'none';
-    } else {
-      // Fallback: pixelate by downscale/upscale (from the frame already drawn on this canvas)
-      const cells = Math.max(3, Math.round(14 - state.intensity / 10));
-      const off = document.createElement('canvas'); off.width = cells; off.height = Math.round(cells * 1.2);
-      off.getContext('2d').drawImage(c.canvas, m.x - rx, m.y - ry, rx * 2, ry * 2, 0, 0, off.width, off.height);
-      c.imageSmoothingEnabled = false;
-      c.drawImage(off, m.x - rx, m.y - ry, rx * 2, ry * 2);
-      c.imageSmoothingEnabled = true;
-    }
+      c.restore();
+    } else { c.restore(); drawPixel(c, m); } // browsers without canvas filters
+  }
+
+  // Pixelado: shrink the face area to a few cells and enlarge it again without smoothing.
+  // Taken from the frame already drawn on this canvas, so it works for photos and videos.
+  function drawPixel(c, m) {
+    const rx = m.r, ry = m.r * 1.2, cells = pixelCells();
+    const off = document.createElement('canvas'); off.width = cells; off.height = Math.round(cells * 1.2);
+    off.getContext('2d').drawImage(c.canvas, m.x - rx, m.y - ry, rx * 2, ry * 2, 0, 0, off.width, off.height);
+    c.save(); ellipse(c, m); c.clip();
+    c.imageSmoothingEnabled = false;
+    c.drawImage(off, m.x - rx, m.y - ry, rx * 2, ry * 2);
     c.restore();
   }
 
@@ -419,7 +451,9 @@
     masksOf(it, t).forEach(m => {
       if (m.keep) {
         if (withUI) { c.save(); c.lineWidth = Math.max(3, it.w / 300); c.strokeStyle = '#20B2AA'; ellipse(c, m); c.stroke(); c.restore(); }
-      } else state.mode === 'blur' ? drawBlur(c, it, m, src) : drawSticker(c, m);
+      } else if (state.mode === 'blur') drawBlur(c, it, m, src);
+      else if (state.mode === 'pixel') drawPixel(c, m);
+      else drawSticker(c, m);
       if (withUI && m.h === state.sel) {
         c.save(); c.lineWidth = Math.max(2, it.w / 400); c.setLineDash([c.lineWidth * 4, c.lineWidth * 3]);
         c.strokeStyle = '#FFD700'; ellipse(c, { ...m, r: m.r * (state.mode === 'sticker' ? 1.08 : 1) }); c.stroke();
@@ -457,6 +491,7 @@
     else render(ctx, it, true, it.img, 0);
   }
   function draw() {
+    pendingShare = null; // files prepared for sharing no longer match
     const it = cur();
     if (loaded(it)) {
       paint();
@@ -582,6 +617,10 @@
         : toReview ? `Revisa ${plural(toReview, 'archivo', 'archivos')} antes de descargar`
         : ready.length > 1 ? `Descargar todo (${what}, .zip)` : nVid ? 'Descargar video protegido' : 'Descargar foto protegida';
       $('download').textContent = isVid ? 'Descargar solo este video' : 'Descargar solo esta foto';
+    }
+    if (!exporting) {
+      $('share').disabled = pending > 0 || ready.length === 0 || toReview > 0;
+      $('share').textContent = pendingShare ? 'Listo: toca para compartir' : 'Compartir (WhatsApp, Instagram…)';
     }
     $('download').hidden = ready.length < 2;
     $('download').disabled = exporting || !(it && exportable(it)) || needsReview(it);
@@ -734,34 +773,74 @@
   }
 
   let exporting = false;
-  async function runExport(items, btn) {
-    if (!items.length || exporting) return;
-    exporting = true; const other = btn === $('download') ? $('downloadAll') : $('download');
-    btn.disabled = other.disabled = true;
+  function reportProtected(n) {
+    fetch(API_URL + '/stats/protected', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ count: Math.min(n, MAX_FILES) }), keepalive: true }).catch(() => {});
+  }
+  // Creates the protected files in the browser, one by one, showing progress on btn
+  async function prepareFiles(items, btn) {
     const names = baseNames(items), files = []; let silent = false;
+    for (let i = 0; i < items.length; i++) {
+      const prefix = items.length > 1 ? `Preparando ${i + 1} de ${items.length}` : 'Preparando';
+      const label = extra => { btn.textContent = `${prefix}${items[i].kind === 'video' ? ' (video)' : ''}… ${extra || ''}`.trim(); };
+      label();
+      const f = await exportOne(items[i], names[i], label);
+      silent = silent || f.silent;
+      files.push(f);
+    }
+    return { files, silent };
+  }
+
+  /* Share (phones): the system share menu, with WhatsApp, Instagram and others.
+     Sharing must follow a tap. Preparing a video takes long and the browser may forget that
+     tap: then the button asks for a second tap ("Listo: toca para compartir"). */
+  const canShareFiles = (() => {
+    try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], 'a.png', { type: 'image/png' })] })); } catch (_) { return false; }
+  })();
+  let pendingShare = null;
+  async function shareNow(list) {
     try {
-      for (let i = 0; i < items.length; i++) {
-        const prefix = items.length > 1 ? `Preparando ${i + 1} de ${items.length}` : 'Preparando';
-        const label = extra => { btn.textContent = `${prefix}${items[i].kind === 'video' ? ' (video)' : ''}… ${extra || ''}`.trim(); };
-        label();
-        const f = await exportOne(items[i], names[i], label);
-        silent = silent || f.silent;
-        files.push(f);
+      await navigator.share({ files: list, title: 'Archivos protegidos con Resguardo' });
+      pendingShare = null; reportProtected(list.length);
+    } catch (e) {
+      if (e.name === 'NotAllowedError') { pendingShare = list; return; }
+      pendingShare = null;
+      if (e.name !== 'AbortError') throw e; // AbortError: the person closed the menu
+    }
+  }
+
+  async function runExport(items, btn, how = 'download') {
+    if (!items.length || exporting) return;
+    exporting = true;
+    ['download', 'downloadAll', 'share'].forEach(id => { $(id).disabled = true; });
+    try {
+      const { files, silent } = await prepareFiles(items, btn);
+      if (how === 'share') {
+        const list = files.map(f => new File([f.blob], f.name, { type: f.blob.type }));
+        if (!navigator.canShare({ files: list })) flash = 'Tu teléfono no permite compartir estos archivos juntos. Descárgalos y compártelos desde la galería.';
+        else { await shareNow(list); flash = ''; }
+      } else {
+        if (files.length === 1) save(files[0].blob, files[0].name);
+        else {
+          btn.textContent = 'Armando el .zip…';
+          const data = [];
+          for (const f of files) data.push({ name: f.name, data: new Uint8Array(await f.blob.arrayBuffer()) });
+          save(makeZip(data), 'archivos-protegidos.zip');
+        }
+        reportProtected(files.length);
+        flash = '';
       }
-      if (files.length === 1) save(files[0].blob, files[0].name);
-      else {
-        btn.textContent = 'Armando el .zip…';
-        const data = [];
-        for (const f of files) data.push({ name: f.name, data: new Uint8Array(await f.blob.arrayBuffer()) });
-        save(makeZip(data), 'archivos-protegidos.zip');
-      }
-      flash = silent ? 'El navegador no permitió copiar el sonido: algún video se descargó sin audio.' : '';
+      if (silent) flash = 'El navegador no permitió copiar el sonido: algún video quedó sin audio.';
     } catch (_) {
-      flash = 'No pudimos preparar la descarga. Inténtalo de nuevo sin cambiar de pestaña.';
+      flash = 'No pudimos preparar los archivos. Inténtalo de nuevo sin cambiar de pestaña.';
     } finally { exporting = false; refresh(); }
   }
   $('download').onclick = () => { const it = cur(); if (it && exportable(it)) runExport([it], $('download')); };
   $('downloadAll').onclick = () => runExport(state.items.filter(exportable), $('downloadAll'));
+  $('share').hidden = !canShareFiles;
+  $('share').onclick = () => {
+    if (pendingShare) { shareNow(pendingShare).catch(() => { flash = 'No pudimos abrir el menú para compartir.'; }).finally(refresh); return; }
+    runExport(state.items.filter(exportable), $('share'), 'share');
+  };
 
   /* ---------- Review before downloading ----------
      Shows each file exactly as it will be downloaded (no editor marks) and lists what to
@@ -887,4 +966,16 @@
   };
 
   refresh();
+
+  // Impact counter: shows the total on the landing. Only a number is stored, nothing about the files.
+  fetch(API_URL + '/stats').then(r => (r.ok ? r.json() : null)).then(d => {
+    if (!d || typeof d.protected !== 'number' || d.protected < 1) return;
+    $('impactNum').textContent = d.protected.toLocaleString('es');
+    $('impact').hidden = false;
+  }).catch(() => {});
+
+  // Installable app (PWA): the service worker only keeps the page's own files, never media
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || LOCAL)) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
 })();

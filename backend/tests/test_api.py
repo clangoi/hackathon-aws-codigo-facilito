@@ -216,3 +216,57 @@ def test_faces_include_confidence(client, monkeypatch):
     r = client.post("/detect-faces", files={"file": ("a.jpg", jpeg(), "image/jpeg")})
     assert r.status_code == 200
     assert r.json()["faces"][0]["confidence"] == 99.9
+
+
+class FakeDynamo:
+    def __init__(self):
+        self.n = None
+
+    def get_item(self, TableName, Key):
+        return {"Item": {"pk": Key["pk"], "n": {"N": str(self.n)}}} if self.n is not None else {}
+
+    def update_item(self, TableName, Key, UpdateExpression, ExpressionAttributeValues, **kw):
+        if Key["pk"]["S"].startswith("calls#"):  # daily budget
+            used = self.calls if hasattr(self, "calls") else 0
+            room = int(ExpressionAttributeValues[":room"]["N"])
+            if used > room:
+                raise ClientError({"Error": {"Code": "ConditionalCheckFailedException"}}, "UpdateItem")
+            self.calls = used + int(ExpressionAttributeValues[":k"]["N"])
+            return
+        self.n = (self.n or 0) + int(ExpressionAttributeValues[":k"]["N"])
+
+
+def test_counter_adds_and_reads(client, monkeypatch):
+    fake = FakeDynamo()
+    monkeypatch.setattr(main, "STATS_TABLE", "t")
+    monkeypatch.setattr(main, "dynamodb", lambda: fake)
+    assert client.get("/stats").json() == {"protected": 0}
+    assert client.post("/stats/protected", json={"count": 3}).status_code == 204
+    assert client.post("/stats/protected", json={"count": 2}).status_code == 204
+    assert client.get("/stats").json() == {"protected": 5}
+
+
+def test_counter_rejects_bad_counts(client, monkeypatch):
+    monkeypatch.setattr(main, "STATS_TABLE", "t")
+    monkeypatch.setattr(main, "dynamodb", lambda: FakeDynamo())
+    for bad in (0, -1, 51, "x"):
+        assert client.post("/stats/protected", json={"count": bad}).status_code == 422
+
+
+def test_counter_off_without_table(client, monkeypatch):
+    monkeypatch.setattr(main, "STATS_TABLE", None)
+    assert client.get("/stats").json() == {"protected": None}
+    assert client.post("/stats/protected", json={"count": 1}).status_code == 204
+
+
+def test_daily_limit_blocks_detection(client, monkeypatch):
+    fake = FakeDynamo()
+    monkeypatch.setattr(main, "STATS_TABLE", "t")
+    monkeypatch.setattr(main, "DAILY_LIMIT", 2)
+    monkeypatch.setattr(main, "dynamodb", lambda: fake)
+    use(monkeypatch, FakeRekognition([]))
+    send = lambda: client.post("/detect-faces", files={"file": ("a.jpg", jpeg(), "image/jpeg")})
+    assert send().status_code == 200
+    assert send().status_code == 200
+    r = send()
+    assert r.status_code == 429 and r.json()["detail"]["limit"] == "daily"
