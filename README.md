@@ -15,7 +15,7 @@
 
 | | |
 |---|---|
-| 🌐 **Demo en línea** | https://preview-dsyk--resguardo.amplify.app |
+| 🌐 **Demo en línea** | https://resguardo.amplify.app<br><img src="docs/qr-demo.svg" width="160" alt="Código QR que abre https://resguardo.amplify.app"> |
 | 🎬 **Video de presentación** | _(enlace pendiente)_ |
 | 📊 **Pitch** | [`docs/pitch/index.html`](docs/pitch/index.html) |
 | 🔌 **API** | CloudFront + WAF → AWS Lambda + Rekognition ([documentación](backend/README.md)) |
@@ -244,7 +244,8 @@ El frente agrega un costo mensual pequeño (ACL de WAF $5 + una regla $1 + tráf
 **Frontend** (desde la raíz del repo, con AWS CLI 2.43 o superior):
 
 ```bash
-aws amplifygen3 deploy --prebuilt
+aws amplifygen3 deploy --prebuilt                 # preview, para probar
+aws amplifygen3 deploy --prebuilt -e production   # producción: https://resguardo.amplify.app
 ```
 
 ## Estructura del repositorio
@@ -272,7 +273,7 @@ aws amplifygen3 deploy --prebuilt
 ## Próximos pasos
 
 - **Más control de uso:** subir la cuota de concurrencia de Lambda para fijar un máximo de llamadas simultáneas.
-- **Versión de producción:** dominio definitivo y más capacidad para atender colegios completos.
+- **Dominio propio y más capacidad:** la versión de producción ya está en https://resguardo.amplify.app; falta un dominio propio y más capacidad de Lambda para atender colegios completos.
 - **Pilotos con colegios:** probar con cursos reales y medir cuántas fotos se protegen antes de publicarse.
 
 ## Equipo

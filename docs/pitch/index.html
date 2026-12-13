@@ -130,6 +130,8 @@
   .demo{align-items:center;justify-content:center;text-align:center;gap:40px}
   .demo .url{font:800 64px/1.1 var(--display);background:var(--yellow);color:var(--navy);padding:26px 48px;border-radius:999px}
   .demo .list{align-items:flex-start;text-align:left;margin-top:12px}
+  .demo .demo-row{display:flex;align-items:center;gap:72px}
+  .demo .qr{width:300px;height:300px;background:#fff;border-radius:24px;padding:12px}
 
   /* 10 · Próximos pasos */
   .next{display:grid;grid-template-columns:repeat(2,1fr);gap:36px;flex:1;align-content:start}
@@ -309,12 +311,15 @@
   <section data-label="Demo" class="demo navy">
     <span class="label">08 · Demo</span>
     <h2>Demo</h2>
-    <span class="url">preview-dsyk--resguardo.amplify.app</span>
+    <span class="url">resguardo.amplify.app</span>
+    <div class="demo-row">
+    <img class="qr" src="assets/qr-demo.svg" alt="Código QR que abre https://resguardo.amplify.app">
     <ul class="list">
       <li>Una foto del curso: con doble clic, la profesora queda visible</li>
       <li>Un video corto: cada máscara sigue a su cara</li>
       <li>Revisión y envío por WhatsApp</li>
     </ul>
+    </div>
   </section>
 
   <section data-label="Próximos pasos" class="paper">
@@ -322,7 +327,7 @@
     <h2>Próximos pasos</h2>
     <div class="next">
       <div class="card"><span class="when">Ahora</span><h3>Límite de llamadas a la vez</h3><p>Pedir más cuota de Lambda para fijar un máximo de llamadas simultáneas, además del WAF y del tope diario.</p></div>
-      <div class="card"><span class="when">Ahora</span><h3>Versión de producción</h3><p>Dirección definitiva y más capacidad de Lambda para atender colegios completos.</p></div>
+      <div class="card"><span class="when">Ahora</span><h3>Dominio propio y más capacidad</h3><p>Producción ya está en resguardo.amplify.app; falta un dominio propio y más capacidad de Lambda para atender colegios completos.</p></div>
       <div class="card"><span class="when">Después</span><h3>Pilotos con colegios</h3><p>Probar con cursos reales y medir cuántas fotos se protegen antes de publicarse.</p></div>
       <div class="card"><span class="when">Después</span><h3>Más idiomas</h3><p>Portugués, y pruebas con personas que usan lector de pantalla.</p></div>
     </div>
@@ -346,7 +351,7 @@
   "Nuestro compromiso: nada se guarda, el video no se sube, no hay huellas faciales ni cuentas. Y activamos la exclusión de datos de IA de AWS: Amazon tampoco usa las fotos.",
   "Cubrimos los riesgos principales: abuso en tres barreras, archivos maliciosos, inyección de código, respuestas en caché y errores de detección.",
   "Demo en vivo.",
-  "Lo inmediato: más control de uso y pasar a producción. Después, pilotos con colegios.",
+  "Ya estamos en producción. Lo inmediato: más control de uso, dominio propio y más capacidad. Después, pilotos con colegios.",
   "Gracias."
 ]
 </script>
