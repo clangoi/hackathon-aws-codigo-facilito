@@ -41,7 +41,9 @@
   }
   const Tracks = window.ResguardoTracks;
   // sel: the selected mask (photo) or track (video), or null
-  const state = { mode: 'blur', intensity: 80, sticker: EMOJIS[1], customSticker: null, items: [], current: null, sel: null, cover: 'all', refs: [], picks: [] };
+  // def: the mask style shown while there are no files, and the one new files start with (the
+  // last one chosen). Each file keeps its own copy in item.style.
+  const state = { def: { mode: 'blur', intensity: 80, sticker: EMOJIS[1], customSticker: null }, items: [], current: null, sel: null, cover: 'all', refs: [], picks: [], chosen: new Set() };
   const MAX_REFS = 10;
   const $ = id => document.getElementById(id);
   const canvas = $('canvas'), ctx = canvas.getContext('2d');
@@ -49,9 +51,31 @@
   const cur = () => state.items.find(it => it.id === state.current) || null;
   let uid = 0;
 
+  /* ---------- Mask style of the file on screen ---------- */
+  const S = () => { const it = cur(); return (it && it.style) || state.def; };
+  // Changes the style of the file on screen (and of the files added later)
+  function setStyle(fn) {
+    const it = cur();
+    fn(state.def);
+    if (it) { fn(it.style); it.reviewed = false; }
+    syncStyle(); draw();
+  }
+  // The panel shows the style of the file on screen
+  function syncStyle() {
+    const st = S(), it = cur();
+    document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.mode === st.mode)));
+    $('blurField').hidden = st.mode === 'sticker';
+    $('bpFace').hidden = st.mode !== 'blur'; $('bpPixel').hidden = st.mode !== 'pixel';
+    $('stickerField').hidden = st.mode !== 'sticker';
+    $('intensity').value = st.intensity; $('intensityOut').textContent = st.intensity + '%';
+    $('styleNote').textContent = it ? 'Se aplica solo a este archivo. Los archivos que agregues empiezan con el último tipo elegido.'
+      : 'Se aplicará a los archivos que agregues. Después podrás cambiarlo en cada archivo.';
+    updateBlurPreview(); renderStickerButtons();
+  }
+
   /* ---------- Sticker picker with :shortcode: search ---------- */
   const stickersEl = $('stickers'), searchEl = $('emojiSearch');
-  function selectSticker(st) { state.sticker = st; ensureEmoji(st.char || '').then(draw); renderStickerButtons(); draw(); }
+  function selectSticker(st) { setStyle(s => { s.sticker = st; }); ensureEmoji(st.char || '').then(draw); }
   function renderStickerButtons() {
     const q = norm(searchEl.value);
     let list = q ? EMOJIS.filter(e => e.code.includes(q) || norm(e.es).includes(q)) : EMOJIS;
@@ -63,19 +87,20 @@
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = e.char; b.title = ':' + e.code + ':';
       b.setAttribute('aria-label', ':' + e.code + ':');
-      b.setAttribute('aria-pressed', String(state.sticker !== 'custom' && state.sticker.char === e.char));
+      b.setAttribute('aria-pressed', String(S().sticker !== 'custom' && S().sticker.char === e.char));
       b.onclick = () => selectSticker(e);
       stickersEl.appendChild(b);
     }
     if (!list.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'No encontramos ese emoji. Prueba otra palabra o pega el emoji directamente.'; stickersEl.appendChild(d); }
     const up = document.createElement('button');
-    up.type = 'button'; up.setAttribute('aria-pressed', String(state.sticker === 'custom'));
+    const st = S();
+    up.type = 'button'; up.setAttribute('aria-pressed', String(st.sticker === 'custom'));
     up.setAttribute('aria-label', 'Subir mi propia imagen'); up.title = 'Subir mi propia imagen';
     up.style.cssText = 'border:2px dashed var(--rule);font:700 22px/1 var(--display);color:var(--blue)';
-    up.innerHTML = state.customSticker ? `<img alt="" src="${state.customSticker.src}" style="border-radius:50%;object-fit:cover">` : '+';
+    up.innerHTML = st.customSticker ? `<img alt="" src="${st.customSticker.src}" style="border-radius:50%;object-fit:cover">` : '+';
     up.onclick = () => $('stickerFile').click();
     stickersEl.appendChild(up);
-    $('stickerName').textContent = state.sticker === 'custom' ? 'tu imagen' : ':' + state.sticker.code + ':';
+    $('stickerName').textContent = st.sticker === 'custom' ? 'tu imagen' : ':' + st.sticker.code + ':';
   }
   searchEl.addEventListener('input', renderStickerButtons);
   searchEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const first = stickersEl.querySelector('button'); if (first) first.click(); } });
@@ -84,26 +109,18 @@
   $('stickerFile').onchange = e => {
     const f = e.target.files[0]; if (!f) return;
     const r = new FileReader();
-    r.onload = () => { const im = new Image(); im.onload = () => { im.rev = ++uid; state.customSticker = im; selectSticker('custom'); }; im.src = r.result; };
+    r.onload = () => { const im = new Image(); im.onload = () => { im.rev = ++uid; setStyle(s => { s.customSticker = im; s.sticker = 'custom'; }); }; im.src = r.result; };
     r.readAsDataURL(f); e.target.value = '';
   };
 
   /* ---------- Mode + intensity ---------- */
-  document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
-    state.mode = b.dataset.mode;
-    document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-    $('blurField').hidden = state.mode === 'sticker';
-    $('bpFace').hidden = state.mode !== 'blur'; $('bpPixel').hidden = state.mode !== 'pixel';
-    updateBlurPreview();
-    $('stickerField').hidden = state.mode !== 'sticker';
-    state.items.forEach(it => { it.reviewed = false; });
-    draw();
-  });
+  document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setStyle(s => { s.mode = b.dataset.mode; }));
   // Same formula as the canvas blur (radius * intensity * 0.55), for a 32px-radius sample face
   // Pixelado: blocks across the face, fewer (bigger) the higher the intensity
-  const pixelCells = () => Math.round(8 - (state.intensity - 50) / 50 * 4);
+  const pixelCells = intensity => Math.round(8 - (intensity - 50) / 50 * 4);
   function updateBlurPreview() {
-    $('bpFace').style.setProperty('--blur', Math.max(6, 32 * (state.intensity / 100) * 0.55) + 'px');
+    const intensity = S().intensity;
+    $('bpFace').style.setProperty('--blur', Math.max(6, 32 * (intensity / 100) * 0.55) + 'px');
     // Pixel preview: a simple face drawn full size, shrunk to a few cells, shown with sharp pixels
     const full = document.createElement('canvas'); full.width = 64; full.height = 76;
     const f = full.getContext('2d');
@@ -111,11 +128,11 @@
     f.fillStyle = '#A0522D'; f.beginPath(); f.ellipse(32, 14, 30, 14, 0, Math.PI, 0); f.fill();
     f.fillStyle = '#0B0B5C'; [22, 42].forEach(x => { f.beginPath(); f.ellipse(x, 36, 4, 5, 0, 0, Math.PI * 2); f.fill(); });
     f.strokeStyle = '#FF6347'; f.lineWidth = 3; f.beginPath(); f.arc(32, 50, 9, 0.15 * Math.PI, 0.85 * Math.PI); f.stroke();
-    const n = pixelCells(), pc = $('bpPixel'), p = pc.getContext('2d');
+    const n = pixelCells(intensity), pc = $('bpPixel'), p = pc.getContext('2d');
     pc.width = n; pc.height = Math.round(n * 1.2);
     p.drawImage(full, 0, 0, pc.width, pc.height);
   }
-  $('intensity').oninput = e => { state.items.forEach(it => { it.reviewed = false; }); state.intensity = +e.target.value; $('intensityOut').textContent = state.intensity + '%'; updateBlurPreview(); draw(); };
+  $('intensity').oninput = e => setStyle(s => { s.intensity = +e.target.value; });
   updateBlurPreview();
 
   /* ---------- Which faces to cover: chosen for each file ----------
@@ -321,7 +338,7 @@
     const skipped = all.length - accepted.length;
     flash = skipped ? `${skipped} archivo${skipped === 1 ? '' : 's'} no se agregó: solo fotos y videos, hasta ${MAX_FILES} en total.` : '';
     accepted.forEach(file => {
-      const item = { id: ++uid, name: file.name, kind: file.type.startsWith('video/') ? 'video' : 'image', url: URL.createObjectURL(file), masks: [], status: 'loading', note: '', warn: false, token: 0, cover: state.cover };
+      const item = { id: ++uid, name: file.name, kind: file.type.startsWith('video/') ? 'video' : 'image', url: URL.createObjectURL(file), masks: [], status: 'loading', note: '', warn: false, token: 0, cover: state.cover, style: { ...state.def } };
       state.items.push(item);
       if (item.kind === 'video') return loadVideo(item);
       const img = new Image();
@@ -359,7 +376,7 @@
   function removeItem(id) {
     const i = state.items.findIndex(it => it.id === id); if (i < 0) return;
     const [it] = state.items.splice(i, 1);
-    it.removed = true; it.out = null; URL.revokeObjectURL(it.url); dropVideo(it.av);
+    it.removed = true; dropOut(it); state.chosen.delete(it.id); URL.revokeObjectURL(it.url); dropVideo(it.av);
     if (state.current === id) { const next = state.items[i] || state.items[i - 1]; state.current = next ? next.id : null; state.sel = null; }
     showItem();
   }
@@ -615,19 +632,19 @@
     const rx = m.r, ry = m.r * 1.2;
     c.save(); ellipse(c, m); c.clip();
     if (supportsFilter) {
-      c.filter = `blur(${Math.max(6, m.r * (state.intensity / 100) * 0.55)}px)`;
+      c.filter = `blur(${Math.max(6, m.r * (it.style.intensity / 100) * 0.55)}px)`;
       // Draw twice so the edges don't leak the original
       c.drawImage(src, 0, 0, it.w, it.h);
       c.drawImage(src, 0, 0, it.w, it.h);
       c.filter = 'none';
       c.restore();
-    } else { c.restore(); drawPixel(c, m); } // browsers without canvas filters
+    } else { c.restore(); drawPixel(c, m, it.style.intensity); } // browsers without canvas filters
   }
 
   // Pixelado: shrink the face area to a few cells and enlarge it again without smoothing.
   // Taken from the frame already drawn on this canvas, so it works for photos and videos.
-  function drawPixel(c, m) {
-    const rx = m.r, ry = m.r * 1.2, cells = pixelCells();
+  function drawPixel(c, m, intensity) {
+    const rx = m.r, ry = m.r * 1.2, cells = pixelCells(intensity);
     const off = document.createElement('canvas'); off.width = cells; off.height = Math.round(cells * 1.2);
     off.getContext('2d').drawImage(c.canvas, m.x - rx, m.y - ry, rx * 2, ry * 2, 0, 0, off.width, off.height);
     c.save(); ellipse(c, m); c.clip();
@@ -636,16 +653,16 @@
     c.restore();
   }
 
-  function drawSticker(c, m) {
+  function drawSticker(c, m, st) {
     const s = m.r * 1.2 * 2.15; // badge diameter covering the whole ellipse
     c.save();
     c.beginPath(); c.arc(m.x, m.y, s / 2, 0, Math.PI * 2);
-    if (state.sticker === 'custom' && state.customSticker) {
+    if (st.sticker === 'custom' && st.customSticker) {
       c.fillStyle = '#FFFFFF'; c.fill(); c.clip();
-      const im = state.customSticker, k = Math.max(s / im.width, s / im.height);
+      const im = st.customSticker, k = Math.max(s / im.width, s / im.height);
       c.drawImage(im, m.x - im.width * k / 2, m.y - im.height * k / 2, im.width * k, im.height * k);
     } else {
-      const e = state.sticker;
+      const e = st.sticker === 'custom' ? EMOJIS[1] : st.sticker;
       c.fillStyle = e.bg; c.fill(); c.clip();
       c.font = emojiFont(s * 0.98); c.textAlign = 'center'; c.textBaseline = 'alphabetic';
       const mt = c.measureText(e.char);
@@ -656,17 +673,18 @@
 
   // src: the image, or a <video> showing the frame at time t
   function render(c, it, withUI, src, t) {
+    const st = it.style;
     c.clearRect(0, 0, it.w, it.h);
     c.drawImage(src, 0, 0, it.w, it.h);
     masksOf(it, t).forEach(m => {
       if (m.keep) {
         if (withUI) { c.save(); c.lineWidth = Math.max(3, it.w / 300); c.strokeStyle = '#20B2AA'; ellipse(c, m); c.stroke(); c.restore(); }
-      } else if (state.mode === 'blur') drawBlur(c, it, m, src);
-      else if (state.mode === 'pixel') drawPixel(c, m);
-      else drawSticker(c, m);
+      } else if (st.mode === 'blur') drawBlur(c, it, m, src);
+      else if (st.mode === 'pixel') drawPixel(c, m, st.intensity);
+      else drawSticker(c, m, st);
       if (withUI && m.h === state.sel) {
         c.save(); c.lineWidth = Math.max(2, it.w / 400); c.setLineDash([c.lineWidth * 4, c.lineWidth * 3]);
-        c.strokeStyle = '#FFD700'; ellipse(c, { ...m, r: m.r * (state.mode === 'sticker' ? 1.08 : 1) }); c.stroke();
+        c.strokeStyle = '#FFD700'; ellipse(c, { ...m, r: m.r * (st.mode === 'sticker' ? 1.08 : 1) }); c.stroke();
         c.restore();
       }
     });
@@ -722,7 +740,6 @@
     else render(ctx, it, true, it.img, 0);
   }
   function draw() {
-    pendingShare = null; // files prepared for sharing no longer match
     const it = cur();
     if (loaded(it)) {
       paint();
@@ -755,7 +772,7 @@
     if (isVid && loaded(it)) { if (ev.dataset.id !== String(it.id)) { ev.pause(); ev.src = it.url; ev.dataset.id = it.id; } }
     else if (ev.dataset.id) { ev.pause(); ev.removeAttribute('src'); ev.dataset.id = ''; ev.load(); }
     if (loaded(it)) { canvas.width = it.w; canvas.height = it.h; }
-    syncCover(); draw(); updateBar();
+    syncCover(); syncStyle(); draw(); updateBar();
   }
 
   /* ---------- Tray + panels ---------- */
@@ -816,7 +833,8 @@
     const { pending, usable } = renderTray(), it = cur();
     // Paso 3: faces of the current file
     $('facesStep').classList.toggle('locked', !it);
-    $('fileName').textContent = it ? it.name : '';
+    $('panelFile').textContent = it ? it.name : 'Sube un archivo para empezar';
+    $('panelFile').title = it ? it.name : '';
     const ok = loaded(it), busy = !!(it && PENDING.includes(it.status)), isVid = !!(it && it.kind === 'video');
     $('detect').disabled = !ok || busy;
     $('detect').textContent = busy ? (isVid ? 'Analizando…' : 'Detectando…') : (isVid ? 'Analizar de nuevo' : 'Detectar de nuevo');
@@ -836,37 +854,41 @@
       note.className = 'note';
       note.textContent = `Este video está en cola para buscar rostros. ${PACE_TEXT}: este tardará unos ${secs(it.duration * SECONDS_PER_VIDEO_SECOND)}.`;
     } else { note.className = 'note' + (it && it.warn ? ' warn' : ''); note.textContent = (it && it.note) || 'Haz clic sobre cada rostro. Arrastra una máscara para moverla.'; }
-    // Paso 4: review. Files with something to check must be confirmed before downloading.
+    // Paso 4: review. Files with something to check must be confirmed before processing.
     const ready = state.items.filter(exportable), toReview = ready.filter(needsReview).length;
+    $('finish').hidden = state.items.length === 0;
     $('reviewStep').classList.toggle('locked', ready.length === 0);
     $('openReview').disabled = pending > 0 || ready.length === 0 || exporting;
     $('reviewNote').className = 'note' + (toReview ? ' warn' : '');
     $('reviewNote').textContent = pending > 0 ? 'Cuando termine la detección podrás ver cómo quedará cada archivo.'
-      : toReview ? `${plural(toReview, 'archivo necesita', 'archivos necesitan')} tu revisión antes de descargar: caras dudosas, caras visibles o videos que hay que mirar completos.`
-      : ready.length ? 'Todo revisado. Igual puedes ver la vista previa de cómo quedará cada archivo.' : 'Antes de descargar, mira cómo quedará cada archivo.';
-    // Paso 5: downloads
-    const nImg = ready.filter(i => i.kind === 'image').length, nVid = ready.length - nImg;
+      : toReview ? `${plural(toReview, 'archivo necesita', 'archivos necesitan')} tu revisión antes de procesarlos: caras dudosas, caras visibles o videos que hay que mirar completos.`
+      : ready.length ? 'Todo revisado. Igual puedes ver la vista previa de cómo quedará cada archivo.' : 'Antes de procesar, mira cómo quedará cada archivo.';
+    // Paso 5: process once, then download or share what was processed
     $('downloadStep').classList.toggle('locked', state.items.length === 0);
-    const all = $('downloadAll');
+    const todo = toProcess(), fresh = processed();
     if (!exporting) {
-      all.disabled = pending > 0 || ready.length === 0 || toReview > 0;
-      const what = [nImg && plural(nImg, 'foto', 'fotos'), nVid && plural(nVid, 'video', 'videos')].filter(Boolean).join(' y ');
-      all.textContent = pending > 0 ? `Detectando rostros (${usable.length - pending}/${usable.length})…`
-        : toReview ? `Revisa ${plural(toReview, 'archivo', 'archivos')} antes de descargar`
-        : ready.length > 1 ? `Descargar todo (${what}, .zip)` : nVid ? 'Descargar video protegido' : 'Descargar foto protegida';
-      if (pending === 0 && !toReview && ready.length && ready.every(prepared)) all.textContent += ' · listo';
-      $('download').textContent = isVid ? 'Descargar solo este video' : 'Descargar solo esta foto';
+      const pbtn = $('process');
+      pbtn.disabled = pending > 0 || !todo.length;
+      pbtn.textContent = pending > 0 ? `Detectando rostros (${usable.length - pending}/${usable.length})…`
+        : todo.length ? (state.items.some(i => i.out) ? `Procesar ${plural(todo.length, 'archivo', 'archivos')} más` : `Procesar ${plural(todo.length, 'archivo', 'archivos')}`)
+        : fresh.length ? 'Todo procesado' : 'Procesar archivos';
+      const vids = todo.filter(i => i.kind === 'video'), secsVid = vids.reduce((a, i) => a + i.duration, 0);
+      $('processNote').className = 'note' + (toReview ? ' warn' : '');
+      $('processNote').textContent = (toReview ? `Revisa ${plural(toReview, 'archivo', 'archivos')} para poder procesarlos. ` : '')
+        + (todo.length ? 'Procesamos cada archivo una sola vez; después puedes descargarlos o compartirlos sin esperar.'
+          + (vids.length ? ` Los videos se procesan reproduciéndolos: estos tardarán unos ${secs(secsVid)}. No cambies de pestaña mientras tanto.` : '')
+          : fresh.length ? 'Elige qué descargar o compartir. Si cambias algo en un archivo, tendrás que procesarlo de nuevo.' : '');
+      const chosen = fresh.filter(i => state.chosen.has(i.id));
+      $('downloadAll').disabled = !fresh.length;
+      $('downloadAll').textContent = fresh.length > 1 ? `Descargar todo (${fresh.length}, .zip)` : 'Descargar todo';
+      $('downloadSel').disabled = !chosen.length;
+      $('downloadSel').textContent = chosen.length ? `Descargar seleccionados (${chosen.length})` : 'Descargar seleccionados';
+      $('share').disabled = !fresh.length;
+      $('share').textContent = chosen.length ? `Compartir seleccionados (${chosen.length})` : 'Compartir todo (WhatsApp, Instagram…)';
     }
-    if (!exporting) {
-      $('share').disabled = pending > 0 || ready.length === 0 || toReview > 0;
-      $('share').textContent = pendingShare ? 'Listo: toca para compartir' : 'Compartir (WhatsApp, Instagram…)';
-    }
-    $('download').hidden = ready.length < 2;
-    $('download').disabled = exporting || !(it && exportable(it)) || needsReview(it);
+    renderOuts();
     const vids = state.items.some(i => i.kind === 'video');
-    $('downloadNote').textContent = 'Los archivos descargados no incluyen la ubicación ni otros datos de los originales.'
-      + ' Cada archivo se prepara una sola vez: después puedes descargarlo todo, compartirlo o descargar uno sin esperar de nuevo, mientras no cambies sus máscaras.'
-      + (vids && videoType ? ' Los videos se preparan reproduciéndolos: tardan lo mismo que duran. No cambies de pestaña mientras tanto.' : '')
+    $('downloadNote').textContent = 'Los archivos descargados no incluyen la ubicación ni otros datos de los originales. Los archivos procesados quedan solo en esta pestaña: no se suben a ningún servidor.'
       + (vids && !videoType ? ' Este navegador no puede crear videos; prueba con Chrome, Edge, Firefox o Safari actualizados.' : '');
   }
 
@@ -876,7 +898,7 @@
      adjusts it in every frame. */
   const toCanvas = e => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height }; };
   const nowOf = it => (it.kind === 'video' ? ev.currentTime : 0);
-  const hit = (masks, p) => { for (let i = masks.length - 1; i >= 0; i--) { const m = masks[i]; const k = state.mode === 'sticker' ? 1.08 : 1; if (((p.x - m.x) / (m.r * k)) ** 2 + ((p.y - m.y) / (m.r * 1.2 * k)) ** 2 <= 1) return m.h; } return null; };
+  const hit = (masks, p) => { for (let i = masks.length - 1; i >= 0; i--) { const m = masks[i]; const k = S().mode === 'sticker' ? 1.08 : 1; if (((p.x - m.x) / (m.r * k)) ** 2 + ((p.y - m.y) / (m.r * 1.2 * k)) ** 2 <= 1) return m.h; } return null; };
   let drag = null;
   canvas.addEventListener('pointerdown', e => {
     const it = cur(); if (!loaded(it)) return;
@@ -1005,25 +1027,29 @@
   const keysIds = new WeakMap();
   const keysId = keys => { if (!keysIds.has(keys)) keysIds.set(keys, ++uid); return keysIds.get(keys); };
   function signature(it) {
-    const st = state.sticker === 'custom' ? 'custom:' + (state.customSticker && state.customSticker.rev) : state.sticker.char;
+    const s = it.style, st = s.sticker === 'custom' ? 'custom:' + (s.customSticker && s.customSticker.rev) : s.sticker.char;
     const hs = it.kind === 'video'
       ? it.tracks.map(t => [t.keep, t.dx, t.dy, t.scale, t.static ? t.keys.map(k => [k.t, k.x, k.y, k.r]) : keysId(t.keys)])
       : it.masks.map(m => [m.keep, m.x, m.y, m.r]);
-    return JSON.stringify([state.mode, state.intensity, st, hs]);
+    return JSON.stringify([s.mode, s.intensity, st, hs]);
   }
   const prepared = it => !!(it.out && it.out.sig === signature(it));
-  async function exportOne(it, base, label) {
+  async function prepareOne(it, label) {
     const sig = signature(it);
-    if (!(it.out && it.out.sig === sig)) {
-      if (it.kind !== 'video') it.out = { sig, ext: 'png', blob: await renderToBlob(it), silent: false };
-      else {
-        ev.pause();
-        const r = await renderVideo(it, f => label(`${Math.round(f * 100)}%`));
-        it.out = { sig, ext: r.ext, blob: r.blob, silent: r.silent };
-      }
+    if (it.out && it.out.sig === sig) return;
+    let out;
+    if (it.kind !== 'video') out = { sig, ext: 'png', blob: await renderToBlob(it), silent: false };
+    else {
+      ev.pause();
+      const r = await renderVideo(it, f => label(`${Math.round(f * 100)}%`));
+      out = { sig, ext: r.ext, blob: r.blob, silent: r.silent };
     }
-    return { name: `${base}.${it.out.ext}`, blob: it.out.blob, silent: it.out.silent };
+    if (it.removed) return;
+    dropOut(it);
+    out.url = URL.createObjectURL(out.blob);
+    it.out = out;
   }
+  const dropOut = it => { if (it.out && it.out.url) URL.revokeObjectURL(it.out.url); it.out = null; };
 
   // Minimal ZIP writer (stored, no compression: PNGs and videos are already compressed)
   const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -1053,71 +1079,99 @@
   }
 
   let exporting = false;
-  // Creates the protected files in the browser, one by one, showing progress on btn
-  async function prepareFiles(items, btn) {
-    const names = baseNames(items), files = []; let silent = false;
-    for (let i = 0; i < items.length; i++) {
-      const prefix = items.length > 1 ? `Preparando ${i + 1} de ${items.length}` : 'Preparando';
-      if (prepared(items[i])) { files.push(await exportOne(items[i], names[i])); silent = silent || files[files.length - 1].silent; continue; }
-      const label = extra => { btn.textContent = `${prefix}${items[i].kind === 'video' ? ' (video)' : ''}… ${extra || ''}`.trim(); };
-      label();
-      const f = await exportOne(items[i], names[i], label);
-      silent = silent || f.silent;
-      files.push(f);
-    }
-    return { files, silent };
+  // Files that can be processed now (reviewed, and not processed since their last change), and
+  // the ones already processed and still up to date
+  const toProcess = () => state.items.filter(it => exportable(it) && !needsReview(it) && !prepared(it));
+  const processed = () => state.items.filter(it => it.out && prepared(it));
+  async function processAll() {
+    const items = toProcess();
+    if (!items.length || exporting) return;
+    exporting = true; flash = '';
+    ['process', 'downloadAll', 'downloadSel', 'share'].forEach(id => { $(id).disabled = true; });
+    const btn = $('process');
+    try {
+      for (let i = 0; i < items.length; i++) {
+        const prefix = items.length > 1 ? `Procesando ${i + 1} de ${items.length}` : 'Procesando';
+        const label = extra => { btn.textContent = `${prefix}${items[i].kind === 'video' ? ' (video)' : ''}… ${extra || ''}`.trim(); };
+        label();
+        await prepareOne(items[i], label);
+        renderOuts();
+      }
+      if (items.some(i => i.out && i.out.silent)) flash = 'El navegador no permitió copiar el sonido: algún video quedó sin audio.';
+    } catch (_) {
+      flash = 'No pudimos procesar los archivos. Inténtalo de nuevo sin cambiar de pestaña.';
+    } finally { exporting = false; refresh(); }
   }
 
-  /* Share (phones): the system share menu, with WhatsApp, Instagram and others.
-     Sharing must follow a tap. Preparing a video takes long and the browser may forget that
-     tap: then the button asks for a second tap ("Listo: toca para compartir"). */
+  /* Processed files: a preview of each one, to choose what to download or share */
+  function renderOuts() {
+    const box = $('outs'), withOut = state.items.filter(it => it.out);
+    $('outsBar').hidden = !withOut.length;
+    const seen = new Set();
+    withOut.forEach((it, idx) => {
+      seen.add(String(it.id));
+      let el = box.querySelector(`.out[data-id="${it.id}"]`);
+      if (!el || el.dataset.url !== it.out.url) {
+        const old = el;
+        el = document.createElement('div'); el.className = 'out'; el.dataset.id = it.id; el.dataset.url = it.out.url;
+        el.setAttribute('role', 'checkbox'); el.tabIndex = 0;
+        const media = it.kind === 'video' ? `<video src="${it.out.url}#t=0.1" muted playsinline preload="metadata"></video>` : `<img alt="" src="${it.out.url}">`;
+        el.innerHTML = `<div class="pv">${media}<span class="ck" aria-hidden="true">✓</span>${it.kind === 'video' ? '<span class="kind">VIDEO</span>' : ''}</div><div class="nm"></div>`;
+        el.querySelector('.nm').textContent = it.name;
+        const toggle = () => { if (!prepared(it)) return; if (state.chosen.has(it.id)) state.chosen.delete(it.id); else state.chosen.add(it.id); refresh(); };
+        el.onclick = toggle;
+        el.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(); } };
+        if (old) old.replaceWith(el);
+      }
+      const fresh = prepared(it);
+      if (!fresh) state.chosen.delete(it.id);
+      el.classList.toggle('stale', !fresh);
+      el.setAttribute('aria-checked', String(fresh && state.chosen.has(it.id)));
+      el.setAttribute('aria-label', `${it.name}${fresh ? '' : ': cambió, procésalo de nuevo'}`);
+      if (box.children[idx] !== el) box.insertBefore(el, box.children[idx] || null);
+    });
+    [...box.children].forEach(el => { if (!seen.has(el.dataset.id)) el.remove(); });
+    const fresh = processed(), n = fresh.filter(i => state.chosen.has(i.id)).length;
+    $('selectAll').checked = !!fresh.length && n === fresh.length;
+    $('selectAll').indeterminate = n > 0 && n < fresh.length;
+    $('selectAll').disabled = !fresh.length;
+    $('selCount').textContent = fresh.length ? `${n} de ${fresh.length} seleccionados` : '';
+  }
+  $('selectAll').onchange = e => {
+    processed().forEach(it => { if (e.target.checked) state.chosen.add(it.id); else state.chosen.delete(it.id); });
+    refresh();
+  };
+
+  /* Share (phones): the system share menu, with WhatsApp, Instagram and others. The files are
+     already processed, so the menu opens right after the tap. */
   const canShareFiles = (() => {
     try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], 'a.png', { type: 'image/png' })] })); } catch (_) { return false; }
   })();
-  let pendingShare = null;
-  async function shareNow(list) {
-    try {
-      await navigator.share({ files: list, title: 'Archivos protegidos con Resguardo' });
-      pendingShare = null;
-    } catch (e) {
-      if (e.name === 'NotAllowedError') { pendingShare = list; return; }
-      pendingShare = null;
-      if (e.name !== 'AbortError') throw e; // AbortError: the person closed the menu
-    }
-  }
-
-  async function runExport(items, btn, how = 'download') {
+  // Downloads or shares files already processed: nothing is processed again here
+  async function deliver(items, how) {
     if (!items.length || exporting) return;
-    exporting = true;
-    ['download', 'downloadAll', 'share'].forEach(id => { $(id).disabled = true; });
+    const names = baseNames(items);
+    const files = items.map((it, i) => ({ name: `${names[i]}.${it.out.ext}`, blob: it.out.blob }));
     try {
-      const { files, silent } = await prepareFiles(items, btn);
       if (how === 'share') {
         const list = files.map(f => new File([f.blob], f.name, { type: f.blob.type }));
-        if (!navigator.canShare({ files: list })) flash = 'Tu teléfono no permite compartir estos archivos juntos. Descárgalos y compártelos desde la galería.';
-        else { await shareNow(list); flash = ''; }
-      } else {
-        if (files.length === 1) save(files[0].blob, files[0].name);
-        else {
-          btn.textContent = 'Armando el .zip…';
-          const data = [];
-          for (const f of files) data.push({ name: f.name, data: new Uint8Array(await f.blob.arrayBuffer()) });
-          save(makeZip(data), 'archivos-protegidos.zip');
-        }
-        flash = '';
+        if (!navigator.canShare({ files: list })) { flash = 'Tu teléfono no permite compartir estos archivos juntos. Descárgalos y compártelos desde la galería.'; return; }
+        try { await navigator.share({ files: list, title: 'Archivos protegidos con Resguardo' }); flash = ''; }
+        catch (e) { if (e.name !== 'AbortError') flash = 'No pudimos abrir el menú para compartir.'; }
+      } else if (files.length === 1) save(files[0].blob, files[0].name);
+      else {
+        const data = [];
+        for (const f of files) data.push({ name: f.name, data: new Uint8Array(await f.blob.arrayBuffer()) });
+        save(makeZip(data), 'archivos-protegidos.zip');
       }
-      if (silent) flash = 'El navegador no permitió copiar el sonido: algún video quedó sin audio.';
-    } catch (_) {
-      flash = 'No pudimos preparar los archivos. Inténtalo de nuevo sin cambiar de pestaña.';
-    } finally { exporting = false; refresh(); }
+    } finally { refresh(); }
   }
-  $('download').onclick = () => { const it = cur(); if (it && exportable(it)) runExport([it], $('download')); };
-  $('downloadAll').onclick = () => runExport(state.items.filter(exportable), $('downloadAll'));
+  const chosenItems = () => processed().filter(it => state.chosen.has(it.id));
+  $('process').onclick = processAll;
+  $('downloadAll').onclick = () => deliver(processed(), 'download');
+  $('downloadSel').onclick = () => deliver(chosenItems(), 'download');
   $('share').hidden = !canShareFiles;
-  $('share').onclick = () => {
-    if (pendingShare) { shareNow(pendingShare).catch(() => { flash = 'No pudimos abrir el menú para compartir.'; }).finally(refresh); return; }
-    runExport(state.items.filter(exportable), $('share'), 'share');
-  };
+  $('share').onclick = () => { const c = chosenItems(); deliver(c.length ? c : processed(), 'share'); };
 
   /* ---------- Review before downloading ----------
      Shows each file exactly as it will be downloaded (no editor marks) and lists what to
@@ -1177,10 +1231,10 @@
     });
     const left = rvItems.filter(needsReview).length;
     $('rvCount').textContent = left ? `${plural(left, 'archivo', 'archivos')} por revisar` : 'Todo revisado';
-    $('rvFoot').textContent = left ? 'Confirma los archivos marcados con "!" para poder descargar.'
+    $('rvFoot').textContent = left ? 'Confirma los archivos marcados con "!" para poder procesarlos.'
       : 'Todo listo. Los archivos se crean en tu dispositivo y no se guardan en ningún servidor.';
     $('rvDownload').disabled = left > 0 || exporting;
-    $('rvDownload').textContent = rvItems.length > 1 ? 'Descargar todo' : 'Descargar';
+    $('rvDownload').textContent = 'Procesar archivos';
   }
   function rvBar(it, v) {
     $('rvPlay').textContent = v.paused ? '▶' : '❚❚';
@@ -1229,12 +1283,13 @@
     $('herramienta').scrollIntoView({ behavior: 'smooth' });
   };
   $('rvClose').onclick = () => dlg.close();
-  $('rvDownload').onclick = () => { const items = rvItems.slice(); dlg.close(); runExport(items, $('downloadAll')); };
+  $('rvDownload').onclick = () => { dlg.close(); $('finish').scrollIntoView({ behavior: 'smooth', block: 'start' }); processAll(); };
   $('openReview').onclick = openReview;
 
   /* ---------- Reset ---------- */
   $('reset').onclick = () => {
-    state.items.forEach(it => { it.removed = true; URL.revokeObjectURL(it.url); dropVideo(it.av); });
+    state.items.forEach(it => { it.removed = true; dropOut(it); URL.revokeObjectURL(it.url); dropVideo(it.av); });
+    state.chosen.clear();
     queue.length = 0; flash = '';
     [...state.refs, ...state.picks].forEach(r => URL.revokeObjectURL(r.url)); state.refs = []; state.picks = []; state.cover = 'all';
     Object.assign(state, { items: [], current: null, sel: null });

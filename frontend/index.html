@@ -203,6 +203,33 @@
   .hint span{background:var(--blue);color:var(--white);font-size:13.5px;font-weight:600;padding:8px 14px;border-radius:999px;box-shadow:0 6px 18px rgba(0,0,128,.25)}
 
   .panel{display:flex;flex-direction:column}
+  .file-head{padding:14px 20px;border-bottom:2px solid var(--blue);background:var(--butter-soft);display:flex;flex-direction:column;gap:4px;min-width:0}
+  .file-head strong{font:700 16px/1.25 var(--display);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  /* Revisar y descargar: a lo ancho, debajo del editor */
+  .finish{display:grid;grid-template-columns:300px minmax(0,1fr);margin-top:18px;background:var(--white);border:2px solid var(--blue);border-radius:var(--radius);overflow:hidden}
+  .finish[hidden]{display:none}
+  .finish .step{border-bottom:0}
+  .finish-review{border-right:1px solid var(--rule)}
+  @media (max-width:860px){.finish{grid-template-columns:minmax(0,1fr)}.finish-review{border-right:0;border-bottom:1px solid var(--rule)}}
+  .process-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .process-row .note{flex:1;min-width:220px;margin:0}
+  .outs-bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .select-all{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;cursor:pointer}
+  .select-all input,.out input{width:18px;height:18px;accent-color:var(--blue)}
+  .outs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+  .outs:empty{display:none}
+  .out{position:relative;display:flex;flex-direction:column;border:2px solid var(--rule);border-radius:12px;overflow:hidden;background:var(--paper);cursor:pointer}
+  .out[aria-checked=true]{border-color:var(--blue);box-shadow:0 0 0 3px var(--yellow)}
+  .out .pv{position:relative;aspect-ratio:4/3;background:#0B0B5C}
+  .out .pv img,.out .pv video{width:100%;height:100%;object-fit:contain;display:block}
+  .out .ck{position:absolute;left:8px;top:8px;width:26px;height:26px;border-radius:50%;background:var(--white);border:2px solid var(--blue);display:grid;place-items:center;font:800 14px/1 var(--body);color:var(--white)}
+  .out[aria-checked=true] .ck{background:var(--blue)}
+  .out .kind{position:absolute;right:8px;bottom:8px;padding:4px 7px;border-radius:999px;background:rgba(11,11,92,.8);color:#fff;font:700 11px/1 var(--mono)}
+  .out .nm{padding:8px 10px;font-size:12.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .out.stale{cursor:default}
+  .out.stale .pv::after{content:'Cambió: procesa de nuevo';position:absolute;inset:0;display:grid;place-items:center;padding:10px;text-align:center;background:rgba(255,241,166,.9);color:var(--blue);font:700 13px/1.3 var(--body)}
+  .out-actions{display:flex;gap:10px;flex-wrap:wrap}
+  .out-actions .btn{flex:1;min-width:180px}
   .step{padding:22px 24px;border-bottom:1px solid var(--rule);display:flex;flex-direction:column;gap:14px}
   .step:last-child{border-bottom:0;margin-top:auto}
   .step-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
@@ -348,7 +375,6 @@
           <span class="tag">01 — Herramienta</span>
           <h2>Protege tus fotos y videos</h2>
         </div>
-        <p>Sube una o muchas fotos y videos a la vez. Detectamos los rostros en todos los archivos al mismo tiempo; tú revisas cada uno, ajustas las máscaras y descargas todo junto.</p>
       </div>
 
       <div class="tool">
@@ -393,6 +419,10 @@
         </div>
 
         <div class="panel">
+          <div class="file-head" id="fileHead">
+            <span class="tag">Archivo</span>
+            <strong id="panelFile">Sube un archivo para empezar</strong>
+          </div>
           <div class="step">
             <div class="step-head"><h3>Qué caras cubrir</h3><span class="tag">Paso 1</span></div>
             <div class="seg" role="group" aria-label="Qué caras cubrir">
@@ -427,12 +457,11 @@
               <div class="stickers" id="stickers"></div>
               <input type="file" id="stickerFile" accept="image/*" hidden>
             </div>
-            <p class="note">Se aplica a todas las fotos.</p>
+            <p class="note" id="styleNote">Se aplicará a los archivos que agregues. Después podrás cambiarlo en cada archivo.</p>
           </div>
 
           <div class="step locked" id="facesStep">
             <div class="step-head"><h3>Rostros</h3><span class="tag">Paso 3</span></div>
-            <p class="file-name" id="fileName"></p>
             <div class="faces-meta"><span>Rostros cubiertos</span><span class="count" id="count">0</span></div>
             <div class="legend" id="legend" hidden><span><i class="cov"></i>Cubierta</span><span><i></i>Visible</span></div>
             <div class="row">
@@ -450,19 +479,34 @@
             <p class="note" id="facesNote">Haz clic sobre cada rostro. Arrastra una máscara para moverla.</p>
           </div>
 
-          <div class="step locked" id="reviewStep">
-            <div class="step-head"><h3>Revisar</h3><span class="tag">Paso 4</span></div>
-            <p class="note" id="reviewNote">Antes de descargar, mira cómo quedará cada archivo.</p>
-            <button class="btn" type="button" id="openReview">Revisar con vista previa</button>
+        </div>
+      </div>
+
+      <!-- Revisar y descargar: todos los archivos, debajo del editor -->
+      <div class="finish" id="finish" hidden>
+        <div class="finish-review step locked" id="reviewStep">
+          <div class="step-head"><h3>Revisar</h3><span class="tag">Paso 4</span></div>
+          <p class="note" id="reviewNote">Antes de descargar, mira cómo quedará cada archivo.</p>
+          <button class="btn" type="button" id="openReview">Revisar con vista previa</button>
+          <button class="btn ghost" type="button" id="reset">Empezar de nuevo</button>
+        </div>
+        <div class="finish-download step locked" id="downloadStep">
+          <div class="step-head"><h3>Procesar y descargar</h3><span class="tag">Paso 5</span></div>
+          <div class="process-row">
+            <button class="btn" type="button" id="process">Procesar archivos</button>
+            <p class="note" id="processNote" aria-live="polite">Procesamos cada archivo una sola vez. Después puedes descargarlos o compartirlos sin esperar.</p>
           </div>
-          <div class="step locked" id="downloadStep">
-            <div class="step-head"><h3>Descargar</h3><span class="tag">Paso 5</span></div>
-            <button class="btn" type="button" id="downloadAll">Descargar todas</button>
-            <button class="btn ghost" type="button" id="share" hidden>Compartir (WhatsApp, Instagram…)</button>
-            <button class="btn ghost" type="button" id="download">Descargar solo esta foto</button>
-            <button class="btn ghost" type="button" id="reset">Empezar de nuevo</button>
-            <p class="note" id="downloadNote">Las imágenes descargadas no incluyen la ubicación ni otros datos de las fotos originales.</p>
+          <div class="outs-bar" id="outsBar" hidden>
+            <label class="select-all"><input type="checkbox" id="selectAll"> Seleccionar todos</label>
+            <span class="tray-status" id="selCount"></span>
           </div>
+          <div class="outs" id="outs" aria-label="Archivos procesados"></div>
+          <div class="out-actions" id="outActions">
+            <button class="btn" type="button" id="downloadAll" disabled>Descargar todo</button>
+            <button class="btn ghost" type="button" id="downloadSel" disabled>Descargar seleccionados</button>
+            <button class="btn ghost" type="button" id="share" hidden disabled>Compartir (WhatsApp, Instagram…)</button>
+          </div>
+          <p class="note" id="downloadNote">Los archivos descargados no incluyen la ubicación ni otros datos de los originales.</p>
         </div>
       </div>
     </div>
@@ -555,7 +599,7 @@
   <div class="rv-strip" id="rvStrip" aria-label="Archivos para revisar"></div>
   <div class="rv-foot">
     <p class="note" id="rvFoot"></p>
-    <button class="btn" type="button" id="rvDownload">Descargar todo</button>
+    <button class="btn" type="button" id="rvDownload">Procesar archivos</button>
   </div>
 </dialog>
 <script src="video-tracks.js"></script>
