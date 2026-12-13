@@ -402,7 +402,7 @@
   // window.RESGUARDO_API_URL overrides both.
   const LOCAL = location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname);
   const API_URL = (window.RESGUARDO_API_URL
-    || (LOCAL ? 'http://localhost:8000' : 'https://yr7l5pqb4vxhxvfru23podzzke0zsgim.lambda-url.us-east-2.on.aws')).replace(/\/$/, '');
+    || (LOCAL ? 'http://localhost:8000' : 'https://dmlku07ej7llv.cloudfront.net')).replace(/\/$/, '');
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   async function postDetect(blob) {
     const form = new FormData(); form.append('file', blob, 'imagen.jpg');

@@ -15,7 +15,14 @@ python3 -m venv .venv
 .venv/bin/uvicorn app.main:app --reload --port 8000
 ```
 
-Después abre `frontend/index.html`: la página ya llama a `http://localhost:8000`.
+Después sirve la página desde un origen local (CORS ya lo permite):
+
+```bash
+cd frontend
+python3 -m http.server 8765
+```
+
+Abre `http://localhost:8765`: la página ya llama a `http://localhost:8000`.
 
 Para usar un perfil específico de `~/.aws`, por ejemplo uno creado con `aws login`:
 
@@ -31,8 +38,11 @@ Los perfiles de `aws login` necesitan `boto3[crt]`, que ya está en `requirement
 |---|---|---|
 | `AWS_REGION` | `us-east-1` | Región de Rekognition. |
 | `AWS_PROFILE` | (el por defecto) | Perfil de `~/.aws` a usar. |
-| `ALLOWED_ORIGINS` | `*` | Orígenes permitidos por CORS, separados por coma. En producción, pon el dominio del frontend. |
+| `ALLOWED_ORIGINS` | `http://localhost:8765`, `http://127.0.0.1:8765` | Orígenes permitidos por CORS, separados por coma. En producción, pon el dominio del frontend. Un `*` explícito funciona, pero se registra un aviso: cualquier página web podría llamar a la API. |
 | `SIMILARITY_THRESHOLD` | `90` | Similitud mínima (0–100) para considerar que una cara es de una persona de referencia. |
+| `DAILY_LIMIT` | `2000` | Máximo de llamadas a Rekognition por día. Al pasarse, responde 429 hasta el día siguiente. |
+| `CF_SECRET` | (vacío: sin candado) | Secreto compartido con CloudFront. Con él, solo sirven las peticiones con el encabezado `x-resguardo-origin` correcto; lo configura `deploy-cloudfront-waf.sh`. |
+| `STATS_TABLE` | (vacío: sin tope) | Tabla de DynamoDB con el contador diario. En Lambda la define el despliegue (`resguardo-stats`). |
 
 Si `SIMILARITY_THRESHOLD` o `DAILY_LIMIT` tienen un valor que no es un número, se usa el valor por defecto y se registra un aviso en los logs (la API no se cae al arrancar).
 
@@ -123,18 +133,84 @@ El script se puede ejecutar varias veces: crea lo que falta y actualiza el códi
 - **Función `resguardo-api`:** 1024 MB y 30 s. El código entra por `app/lambda_handler.py`, usa Mangum y los paquetes de `requirements-lambda.txt`.
 - **Function URL pública:** CORS lo maneja la app. Por defecto acepta `localhost:8765` y todas las URLs de `resguardo.amplify.app` (`ALLOWED_ORIGINS`, `ALLOWED_ORIGIN_REGEX`).
 
-URL actual: `https://yr7l5pqb4vxhxvfru23podzzke0zsgim.lambda-url.us-east-2.on.aws`. La página la usa cuando no se abre desde `localhost`.
+URL pública del frontend (CloudFront + WAF): `https://dmlku07ej7llv.cloudfront.net`. La página la usa cuando no se abre desde `localhost`. La URL directa de Lambda ya no sirve: responde 403 porque solo CloudFront envía el encabezado secreto `x-resguardo-origin`.
 
-**Costo y abuso:** la URL no pide inicio de sesión, así que cualquiera que la conozca puede llamar a Rekognition con la cuenta del proyecto. Para limitar las llamadas simultáneas existe `MAX_CONCURRENCY=5 ./deploy-lambda.sh`, pero hoy **no se puede usar**: la cuenta tiene un tope de 10 ejecuciones simultáneas de Lambda en total, y AWS exige dejar 10 sin reservar (`InvalidParameterValueException`). Ese tope de cuenta ya limita la función a 10 llamadas a la vez. Para fijar 5, primero hay que pedir más concurrencia en Service Quotas (Lambda → Concurrent executions).
+Para crear o actualizar el frente (CloudFront, WAF y el secreto compartido):
+
+```bash
+cd backend
+AWS_PROFILE=rekognition-dev ./deploy-cloudfront-waf.sh
+```
+
+El secreto queda en `backend/.build/cf-secret` (fuera de git) y también viaja como `CF_SECRET` a la Lambda. Costo pequeño: web ACL ($5/mes) + una regla ($1/mes) + tráfico de CloudFront.
+
+**Costo y abuso:** la URL pública no pide inicio de sesión, pero hoy un atacante pasa por tres barreras antes de gastar Rekognition: el WAF bloquea por IP sobre 2000 peticiones cada 5 minutos, la URL directa de Lambda está cerrada (403 sin el encabezado secreto) y el tope diario de llamadas a Rekognition es 2000. Para limitar las llamadas simultáneas existe `MAX_CONCURRENCY=5 ./deploy-lambda.sh`, pero hoy **no se puede usar**: la cuenta tiene un tope de 10 ejecuciones simultáneas de Lambda en total, y AWS exige dejar 10 sin reservar (`InvalidParameterValueException`). Para fijar 5, primero hay que pedir más concurrencia en Service Quotas (Lambda → Concurrent executions).
 
 **Límite de tamaño:** Lambda acepta peticiones de hasta 6 MB. Una foto JPEG de 2400 px más algunas referencias suele quedar bajo ese límite.
 
 ## Seguridad
 
-- **Sin documentación pública:** `/docs`, `/redoc` y `/openapi.json` están apagados (se encienden con `ENABLE_DOCS=1` para desarrollo).
-- **Límites:** máximo 40 MB por petición, 15 MB por archivo y 50 megapíxeles por imagen (frena imágenes "bomba" que crecen en memoria).
-- **Cabeceras:** `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` y `Cache-Control: no-store` en todas las respuestas.
-- **CORS:** solo `localhost:8765` y las URLs de `resguardo.amplify.app`.
+Todo lo implementado hasta hoy, lo primero del proyecto y lo añadido el 2026-12-13.
+
+### Privacidad por diseño
+
+- Las fotos y las referencias viven solo en memoria: sin archivos temporales en disco (el spool de multipart queda al tamaño de la petición) y se descartan al responder.
+- No se usan colecciones de Rekognition (`IndexFaces`), así que AWS no guarda vectores de caras. Solo `DetectFaces` y `CompareFaces`.
+- El contador diario en DynamoDB guarda un número por día: sin IPs y sin imágenes. Se borra solo tras 2 días (TTL).
+- Las referencias viajan en cada petición: el servidor no guarda estado entre peticiones.
+- Los logs guardan solo códigos de error, nunca imágenes, y se retienen 14 días.
+
+### Barreras contra abuso
+
+La URL de la función es pública y no pide inicio de sesión; estas son las defensas:
+
+| Ataque | Defensa |
+|---|---|
+| Cuerpo gigante declarado (`Content-Length`) | FastAPI `max_body_size`: responde 413 sin leer nada. |
+| Cuerpo gigante sin declarar (enviado por partes) | Se cuentan los bytes que realmente llegan; corte al tope y 413. Nada pasado el tope se guarda. |
+| Archivo enorme | Máximo 15 MB por archivo. |
+| Imagen "bomba" que crece en memoria | Tope de 50 megapíxeles, revisado antes de decodificar. |
+| Lluvia de llamadas a Rekognition | Tope diario (`DAILY_LIMIT`, por defecto 2000) contado en DynamoDB; responde 429 al pasarse. |
+| Ráfaga de peticiones desde una IP | WAF sobre CloudFront: bloquea por encima de 2000 peticiones cada 5 minutos. |
+| Uso de la URL directa de Lambda | Con `CF_SECRET`, la API exige el encabezado `x-resguardo-origin`; solo CloudFront lo envía. Directo responde 403. |
+| Muchas llamadas a la vez | Timeout de Lambda de 30 s y el tope de concurrencia de la cuenta. |
+| Demasiadas referencias en una foto | Máximo 10. |
+| Documentación abierta | `/docs`, `/redoc` y `/openapi.json` apagados; solo con `ENABLE_DOCS=1` en desarrollo. |
+
+### Cabeceras
+
+En todas las respuestas, incluida la 413 que genera el propio framework:
+
+- `X-Content-Type-Options: nosniff`
+- `Referrer-Policy: no-referrer`
+- `Cache-Control: no-store`
+- `X-Frame-Options: DENY`
+- `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`
+- `Strict-Transport-Security: max-age=31536000`
+
+### CORS
+
+- Por defecto solo `http://localhost:8765` y `http://127.0.0.1:8765`; en Lambda, esos orígenes y todas las URLs de `resguardo.amplify.app` (con prefijos de preview) por regex.
+- Métodos permitidos: solo `GET` y `POST`. Encabezados permitidos: solo `Content-Type`.
+- Un `*` explícito funciona, pero registra un aviso: cualquier página web podría llamar a la API.
+
+### Errores y arranque
+
+- Sin credenciales de AWS, vencidas o sin permiso: 503 con mensaje claro.
+- Fallo de Rekognition: 502; fallo del contador diario: se sigue atendiendo (fail-open) con aviso en el log.
+- Variables numéricas inválidas (`SIMILARITY_THRESHOLD`, `DAILY_LIMIT`): valor por defecto y aviso; la API no se cae al arrancar. El umbral se acota entre 0 y 100.
+
+### Despliegue e IAM
+
+- El rol de Lambda solo escribe logs y llama `rekognition:DetectFaces` y `rekognition:CompareFaces`.
+- La política del contador diario está acotada al ARN de la tabla de DynamoDB.
+- El zip se arma con versiones exactas de dependencias.
+
+### Dependencias y auditoría
+
+- `requirements-lambda.txt` con versiones exactas; `pip-audit` sin vulnerabilidades conocidas (corrido el 2026-12-13).
+- Escaneo del repositorio en busca de llaves de AWS, GitHub y claves privadas: sin hallazgos (solo coincidencias falsas dentro de PNGs).
+- Los caminos de ataque de arriba están cubiertos por tests en `tests/test_api.py`.
 - **IAM mínimo:** el rol de Lambda solo puede usar `DetectFaces`, `CompareFaces` y escribir logs.
 - **Logs:** se guardan 14 días y solo con códigos de error, nunca imágenes.
 - **Dependencias:** versiones exactas en `requirements-lambda.txt`, revisadas con `pip-audit -r requirements-lambda.txt`.
@@ -143,3 +219,4 @@ URL actual: `https://yr7l5pqb4vxhxvfru23podzzke0zsgim.lambda-url.us-east-2.on.aw
 ## Pendiente
 
 - Videos: `POST /videos`, `GET /videos/{job_id}` y `GET /videos/{job_id}/result`.
+- Autenticación de usuarios (opcional): la URL pública sigue sin pedir cuentas a propósito. Si el jurado las exige, la ruta es JWT de Cognito/Amplify Auth verificado en la Lambda.

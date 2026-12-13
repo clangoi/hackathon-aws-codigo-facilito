@@ -190,6 +190,21 @@ def test_cors_allows_browser(client, monkeypatch):
     assert r.headers["access-control-allow-origin"] in ("*", "http://localhost:8765")
 
 
+def test_cors_preflight_only_allows_safe_upload_headers(client):
+    ok = client.options(
+        "/detect-faces",
+        headers={"Origin": "http://localhost:8765", "Access-Control-Request-Method": "POST",
+                 "Access-Control-Request-Headers": "content-type"},
+    )
+    assert ok.status_code == 200
+    bad = client.options(
+        "/detect-faces",
+        headers={"Origin": "http://localhost:8765", "Access-Control-Request-Method": "POST",
+                 "Access-Control-Request-Headers": "x-tracking"},
+    )
+    assert bad.status_code == 400
+
+
 def test_large_image_is_shrunk_for_rekognition_but_keeps_size():
     big = jpeg(3000, 2400, noise=True)
     assert len(big) > REKOGNITION_MAX_BYTES
@@ -238,12 +253,89 @@ def test_security_headers(client):
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["cache-control"] == "no-store"
     assert r.headers["referrer-policy"] == "no-referrer"
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'"
+    assert r.headers["strict-transport-security"] == "max-age=31536000"
 
 
 def test_oversized_request_is_413(client, monkeypatch):
     use(monkeypatch, FakeRekognition([]))
     r = client.post("/detect-faces", content=b"x", headers={"content-length": str(main.MAX_REQUEST_BYTES + 1), "content-type": "multipart/form-data; boundary=x"})
     assert r.status_code == 413
+    assert r.headers["cache-control"] == "no-store"  # the reject path also carries them
+
+
+def test_origin_secret_locks_direct_calls(client, monkeypatch):
+    import importlib
+
+    m = importlib.reload(main)
+    try:
+        m.CF_SECRET = "s3creto"
+        ok = client.get("/health", headers={"x-resguardo-origin": "s3creto"})
+        assert ok.status_code == 200 and ok.json() == {"ok": True}
+        no = client.get("/health")
+        assert no.status_code == 403
+        bad = client.get("/health", headers={"x-resguardo-origin": "otro"})
+        assert bad.status_code == 403
+        m.CF_SECRET = None
+        plain = client.get("/health")
+        assert plain.status_code == 200
+    finally:
+        m.CF_SECRET = None
+        importlib.reload(main)
+
+
+def test_default_cors_is_local_only():
+    import importlib
+
+    import os as _os
+    saved = {k: _os.environ.get(k) for k in ("ALLOWED_ORIGINS", "ALLOWED_ORIGIN_REGEX")}
+    _os.environ.pop("ALLOWED_ORIGINS", None)
+    _os.environ.pop("ALLOWED_ORIGIN_REGEX", None)
+    m = importlib.reload(main)
+    try:
+        assert "*" not in m.ALLOWED_ORIGINS
+        assert all(o.startswith("http://localhost") or o.startswith("http://127.0.0.1") for o in m.ALLOWED_ORIGINS)
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                _os.environ.pop(k, None)
+            else:
+                _os.environ[k] = v
+        importlib.reload(main)
+
+
+def test_streamed_body_without_content_length_is_capped(monkeypatch):
+    import asyncio
+
+    use(monkeypatch, FakeRekognition([]))
+    monkeypatch.setattr(main, "MAX_REQUEST_BYTES", 2048)
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+        "scheme": "https", "path": "/detect-faces", "raw_path": b"/detect-faces",
+        "query_string": b"", "root_path": "", "headers": [(b"content-type", b"multipart/form-data; boundary=x")],
+        "client": ("127.0.0.1", 12345), "server": ("host", 443),
+    }
+    sent = []
+    head = (b"--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.jpg\"\r\n"
+            b"Content-Type: application/octet-stream\r\n\r\n")
+    calls = {"n": 0}
+
+    async def receive():
+        calls["n"] += 1
+        body = head + b"a" * 1024 if calls["n"] == 1 else b"a" * 1024  # never ends: no closing boundary
+        return {"type": "http.request", "body": body, "more_body": True}
+
+    async def send(message):
+        sent.append(message)
+
+    asyncio.run(main.app(scope, receive, send))
+    assert sent[0]["type"] == "http.response.start"
+    assert sent[0]["status"] == 413  # the library body limit answers 413, header or not
+    assert calls["n"] < 100_000  # the framework drains the leftover chunks once and discards them
+    names = {k.decode().lower() for k, _ in sent[0]["headers"]}
+    assert "cache-control" in names
+    assert "content-security-policy" in names
 
 
 def test_decompression_bomb_is_rejected(client, monkeypatch):

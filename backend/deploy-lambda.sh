@@ -15,7 +15,7 @@ set -euo pipefail
 FUNCTION="${FUNCTION:-resguardo-api}"
 ROLE="${ROLE:-resguardo-api-role}"
 STATS_TABLE="${STATS_TABLE:-resguardo-stats}"   # daily count of Rekognition calls
-DAILY_LIMIT="${DAILY_LIMIT:-20000}"              # max Rekognition calls per day (bounds the cost of abuse)
+DAILY_LIMIT="${DAILY_LIMIT:-2000}"               # max Rekognition calls per day (bounds the cost of abuse)
 REGION="${AWS_REGION:?Set AWS_REGION, e.g. us-east-2}"
 ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-http://localhost:8765,http://127.0.0.1:8765}"
 ALLOWED_ORIGIN_REGEX="${ALLOWED_ORIGIN_REGEX:-https://([a-z0-9-]+--)?resguardo\\.amplify\\.app}"
@@ -63,7 +63,25 @@ find "$BUILD/pkg" -name '__pycache__' -type d -prune -exec rm -rf {} +
 (cd "$BUILD/pkg" && python3 -c "import shutil; shutil.make_archive('../lambda', 'zip', '.')")
 echo "  $(du -h "$ZIP" | cut -f1) zip"
 
-ENV_JSON=$(python3 -c "import json,sys; print(json.dumps({'Variables': {'ALLOWED_ORIGINS': sys.argv[1], 'ALLOWED_ORIGIN_REGEX': sys.argv[2], 'STATS_TABLE': sys.argv[3], 'DAILY_LIMIT': sys.argv[4]}}))" "$ALLOWED_ORIGINS" "$ALLOWED_ORIGIN_REGEX" "$STATS_TABLE" "$DAILY_LIMIT")
+# CF_SECRET travels with the CloudFront front (deploy-cloudfront-waf.sh stores it in .build/cf-secret).
+CF_SECRET_VALUE="${CF_SECRET:-}"
+if [ -z "$CF_SECRET_VALUE" ] && [ -s "$HERE/.build/cf-secret" ]; then CF_SECRET_VALUE=$(cat "$HERE/.build/cf-secret"); fi
+ENV_JSON=$(python3 - "$ALLOWED_ORIGINS" "$ALLOWED_ORIGIN_REGEX" "$STATS_TABLE" "$DAILY_LIMIT" "$CF_SECRET_VALUE" <<'PY'
+import json
+import sys
+
+origins, regex, table, limit, secret = sys.argv[1:6]
+variables = {
+    "ALLOWED_ORIGINS": origins,
+    "ALLOWED_ORIGIN_REGEX": regex,
+    "STATS_TABLE": table,
+    "DAILY_LIMIT": limit,
+}
+if secret:
+    variables["CF_SECRET"] = secret
+print(json.dumps({"Variables": variables}))
+PY
+)
 
 # ---------- Function ----------
 if aws_ lambda get-function --function-name "$FUNCTION" >/dev/null 2>&1; then

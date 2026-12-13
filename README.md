@@ -18,7 +18,7 @@
 | 🌐 **Demo en línea** | https://preview-dsyk--resguardo.amplify.app |
 | 🎬 **Video de presentación** | _(enlace pendiente)_ |
 | 📊 **Pitch** | [`docs/pitch/index.html`](docs/pitch/index.html) |
-| 🔌 **API** | AWS Lambda + Amazon Rekognition ([documentación](backend/README.md)) |
+| 🔌 **API** | CloudFront + WAF → AWS Lambda + Rekognition ([documentación](backend/README.md)) |
 
 ---
 
@@ -83,7 +83,8 @@ flowchart LR
 ```mermaid
 flowchart LR
     U([Navegador / teléfono]) -->|HTTPS| AMP[AWS Amplify<br/>Hosting de la página]
-    U -->|"POST /detect-faces<br/>foto JPEG limpia, en memoria"| URL[Lambda Function URL]
+    U -->|HTTPS| CF[CloudFront + AWS WAF<br/>frente de la API]
+    CF -->|"POST /detect-faces<br/>con encabezado secreto"| URL[Lambda Function URL<br/>(solo acepta CloudFront)]
     URL --> L[AWS Lambda<br/>Python 3.12 · FastAPI + Mangum]
     L -->|DetectFaces| REK[Amazon Rekognition]
     L -->|contador diario| DDB[(Amazon DynamoDB<br/>resguardo-stats)]
@@ -96,6 +97,7 @@ flowchart LR
 
 | Servicio | Para qué lo usamos |
 |---|---|
+| **Amazon CloudFront + AWS WAF** | Frente público de la API: HTTPS global, sin caché y un límite de tasa que bloquea por IP por encima de 2000 peticiones cada 5 minutos. CloudFront agrega un encabezado secreto hacia el origen, así que la URL directa de Lambda responde 403 ([script](backend/deploy-cloudfront-waf.sh)). |
 | **AWS Amplify (Gen 3)** | Aloja la página web estática (`frontend/`) con HTTPS, sin paso de compilación. Configurado en [`amplify.jsonc`](amplify.jsonc). |
 | **AWS Lambda** | API de detección en Python 3.12 (FastAPI adaptada con Mangum), 1024 MB, con una Function URL pública. Escala sola y no cuesta nada mientras nadie la usa. |
 | **Amazon Rekognition** | `DetectFaces` encuentra todas las caras de cada foto o cuadro de video, con su posición y la confianza de la detección. La API también acepta fotos de referencia y usa `CompareFaces` para marcar qué caras son de esas personas ([detalle](backend/README.md#post-detect-faces)). |
@@ -146,7 +148,7 @@ Ventajas técnicas:
 - **Poco consumo de recursos:** el trabajo pesado de imagen (redimensionar, quitar metadatos, aplicar máscaras, codificar el video) lo hace el navegador. La Lambda solo hace de puente con Rekognition, así que cada petición dura poco y cuesta poco.
 - **Escala sola y cuesta cero en reposo:** Lambda, Rekognition y DynamoDB on-demand se cobran por uso. No hay servidores encendidos.
 - **Menos datos por la red:** se envía una copia de máximo 2400 px de cada foto, y de cada video solo algunos cuadros de 1280 px.
-- **Fácil de mantener:** el frontend es HTML, CSS y JavaScript sin compilación; el backend son dos archivos de Python. Todo el despliegue de AWS está en un script que se puede ejecutar varias veces ([`deploy-lambda.sh`](backend/deploy-lambda.sh)).
+- **Fácil de mantener:** el frontend es HTML, CSS y JavaScript sin compilación; el backend son dos archivos de Python. El despliegue de AWS está en dos scripts que se pueden ejecutar varias veces ([`deploy-lambda.sh`](backend/deploy-lambda.sh) y [`deploy-cloudfront-waf.sh`](backend/deploy-cloudfront-waf.sh)).
 - **Probado:** tests del backend con Rekognition simulado y tests del seguimiento de caras en video.
 
 ---
@@ -184,12 +186,13 @@ La herramienta tiene que servir a cualquier persona que publique fotos de menore
 
 | Riesgo | Cómo lo cubrimos |
 |---|---|
-| Abuso de la API pública | Tope diario de llamadas a Rekognition en DynamoDB, sin guardar IPs. |
-| Imágenes "bomba" | Máximo 50 megapíxeles, 15 MB por archivo y 40 MB por petición. |
+| Abuso de la API pública | Tres barreras: WAF por IP (2000 peticiones cada 5 min), tope diario de 2000 llamadas a Rekognition en DynamoDB y candado de la URL directa. |
+| Uso de la URL directa de Lambda | Encabezado secreto `x-resguardo-origin`: solo CloudFront lo envía; sin él la API responde 403. |
+| Imágenes "bomba" | Máximo 50 megapíxeles, 15 MB por archivo y 40 MB por petición; el tope cuenta los bytes reales, no solo el encabezado. |
 | Código inyectado en la página | Content Security Policy estricta: solo código propio, Google Fonts y la API. |
-| Otros sitios usando la API | CORS limitado a las URLs de Amplify del proyecto. |
+| Otros sitios usando la API | CORS limitado a las URLs de Amplify del proyecto y al encabezado `Content-Type`. |
 | Caras que la detección no ve | Revisión obligatoria con vista previa; se pueden agregar máscaras a mano. |
-| Respuestas en caché | `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`. |
+| Respuestas en caché o embebidas | `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, CSP `default-src 'none'` y `Strict-Transport-Security`. |
 
 Más detalles en la [política de privacidad](frontend/privacidad.html) y en el [README del backend](backend/README.md#seguridad).
 
@@ -228,12 +231,15 @@ Los tests del backend usan un Rekognition simulado: no llaman a AWS ni necesitan
 
 ## Desplegar en AWS
 
-**Backend** (crea o actualiza el rol IAM, la tabla de DynamoDB, la Lambda, su Function URL y la retención de logs):
+**Backend y frente** (crea o actualiza el rol IAM, la tabla de DynamoDB, la Lambda con su tope diario y retención de logs; luego CloudFront, el WAF y el secreto compartido):
 
 ```bash
 cd backend
-AWS_REGION=us-east-2 ./deploy-lambda.sh
+AWS_PROFILE=rekognition-dev AWS_REGION=us-east-2 ./deploy-lambda.sh
+AWS_PROFILE=rekognition-dev AWS_REGION=us-east-2 ./deploy-cloudfront-waf.sh
 ```
+
+El frente agrega un costo mensual pequeño (ACL de WAF $5 + una regla $1 + tráfico de CloudFront). El secreto compartido queda en `backend/.build/cf-secret`, fuera de git.
 
 **Frontend** (desde la raíz del repo, con AWS CLI 2.43 o superior):
 
@@ -257,7 +263,8 @@ aws amplifygen3 deploy --prebuilt
 │   ├── app/main.py            Rutas, límites, CORS, tope diario (DynamoDB)
 │   ├── app/faces.py           Llamadas a Rekognition y cálculo de coincidencias
 │   ├── app/lambda_handler.py  Entrada para AWS Lambda (Mangum)
-│   ├── deploy-lambda.sh       Despliegue completo en AWS
+│   ├── deploy-lambda.sh       Despliegue de la Lambda y sus recursos
+│   ├── deploy-cloudfront-waf.sh   Frente público: CloudFront, WAF y secreto
 │   └── tests/                 Tests con Rekognition simulado
 └── docs/pitch/                Presentación del proyecto
 ```

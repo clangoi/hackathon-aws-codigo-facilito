@@ -5,6 +5,7 @@ Run locally:  uvicorn app.main:app --reload --port 8000
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -13,8 +14,7 @@ from functools import lru_cache
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 from starlette.formparsers import MultiPartParser
@@ -32,11 +32,17 @@ MultiPartParser.spool_max_size = MAX_REQUEST_BYTES
 
 MAX_REFERENCES = 10
 CREDENTIAL_ERRORS = {"ExpiredTokenException", "ExpiredToken", "UnrecognizedClientException", "InvalidSignatureException", "InvalidClientTokenId"}
-ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()]
+
+log = logging.getLogger("resguardo")
+
 # Optional regex, e.g. every Amplify URL of the app: https://([a-z0-9-]+--)?resguardo\.amplify\.app
 ALLOWED_ORIGIN_REGEX = os.getenv("ALLOWED_ORIGIN_REGEX") or None
 
-log = logging.getLogger("resguardo")
+# CORS defaults to local development only: a wildcard must be an explicit decision.
+DEFAULT_ALLOWED_ORIGINS = "http://localhost:8765,http://127.0.0.1:8765"
+ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", DEFAULT_ALLOWED_ORIGINS).split(",") if o.strip()]
+if "*" in ALLOWED_ORIGINS:
+    log.warning("ALLOWED_ORIGINS includes '*': any web page may call this API. Set the real origins in production.")
 
 
 def _env_float(name: str, default: float, lo: float, hi: float) -> float:
@@ -59,37 +65,94 @@ def _env_int(name: str, default: int) -> int:
 
 SIMILARITY_THRESHOLD = _env_float("SIMILARITY_THRESHOLD", 90.0, 0.0, 100.0)
 
+# Shared secret between CloudFront and the API: when set, only requests carrying the
+# matching x-resguardo-origin header are served. CloudFront adds the header at the origin;
+# anyone hitting the Lambda URL (or the Function URL) directly is refused with 403.
+CF_SECRET = os.getenv("CF_SECRET")
+
 # Interactive docs (/docs, /redoc, /openapi.json) only when ENABLE_DOCS=1, never by default in production.
 _docs = os.getenv("ENABLE_DOCS") == "1"
-app = FastAPI(
+api = FastAPI(
     title="Resguardo API", version="0.1.0",
     docs_url="/docs" if _docs else None, redoc_url="/redoc" if _docs else None,
     openapi_url="/openapi.json" if _docs else None,
+    # Library-owned body limit: rejects oversized Content-Length headers and also caps
+    # the bytes actually streamed (chunked bodies without a Content-Length header).
+    # Returns 413 in both cases, before anything past the limit is buffered.
+    max_body_size=MAX_REQUEST_BYTES,
 )
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",  # responses describe faces in someone's photo: never cache them
+    "X-Frame-Options": "DENY",
+    # The API only ever returns JSON: nothing may be framed, fetched or executed from it.
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "Strict-Transport-Security": "max-age=31536000",
 }
 
 
-@app.middleware("http")
-async def limits_and_headers(request: Request, call_next):
-    length = request.headers.get("content-length")
-    if length and length.isdigit() and int(length) > MAX_REQUEST_BYTES:
-        response = JSONResponse({"detail": "La petición es demasiado grande."}, status_code=413)
-    else:
-        response = await call_next(request)
-    response.headers.update(SECURITY_HEADERS)
-    return response
-app.add_middleware(
+class SecurityHeadersMiddleware:
+    """ASGI wrapper: add SECURITY_HEADERS to every response, error paths included.
+
+    Pure ASGI on purpose: BaseHTTPMiddleware-style decorators keep pumping the request
+    stream even after a 413, which would buffer an abusive body we already rejected.
+    It wraps the whole FastAPI app from the outside, so even the framework's own
+    413 (body too large) replies carry the headers.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                message.setdefault("headers", []).extend(
+                    (k.lower().encode(), v.encode()) for k, v in SECURITY_HEADERS.items()
+                )
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
+api.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_origin_regex=ALLOWED_ORIGIN_REGEX,
     allow_methods=["GET", "POST"],
-    allow_headers=["*"],
+    allow_headers=["Content-Type"],  # the frontend only uploads multipart forms
 )
+
+class OriginSecretMiddleware:
+    """ASGI middleware: require the shared origin secret when CF_SECRET is configured."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        secret = CF_SECRET
+        if scope["type"] != "http" or not secret:
+            await self.app(scope, receive, send)
+            return
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        if headers.get("x-resguardo-origin") != secret:
+            body = json.dumps({"detail": "Origen no autorizado."}).encode()
+            out = [(b"content-type", b"application/json")]
+            out += [(k.lower().encode(), v.encode()) for k, v in SECURITY_HEADERS.items()]
+            await send({"type": "http.response.start", "status": 403, "headers": out})
+            await send({"type": "http.response.body", "body": body})
+            return
+        await self.app(scope, receive, send)
+
+
+# Outermost wrapper: `app` is what uvicorn and Mangum receive. Every response,
+# including the framework's own 413 for oversized bodies, leaves with the headers.
+app = SecurityHeadersMiddleware(OriginSecretMiddleware(api))
 
 
 @lru_cache
@@ -107,7 +170,7 @@ async def _read(upload: UploadFile, label: str) -> bytes:
     return data
 
 
-@app.get("/health")
+@api.get("/health")
 def health():
     return {"ok": True}
 
@@ -124,7 +187,7 @@ def dynamodb():
 # ---------- Daily limit of Rekognition calls ----------
 # The URL is public, so a daily cap bounds what abuse can cost. Only a number per day is stored
 # (no IPs, no images); the day's item deletes itself after 2 days (DynamoDB TTL on "ttl").
-DAILY_LIMIT = _env_int("DAILY_LIMIT", 20000)
+DAILY_LIMIT = _env_int("DAILY_LIMIT", 2000)
 
 
 def spend_daily_budget(calls: int) -> bool:
@@ -150,7 +213,7 @@ def spend_daily_budget(calls: int) -> bool:
     return True
 
 
-@app.post("/detect-faces")
+@api.post("/detect-faces")
 async def detect_faces_endpoint(
     file: UploadFile = File(...),
     references: list[UploadFile] | None = File(None),
