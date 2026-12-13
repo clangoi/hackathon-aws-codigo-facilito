@@ -186,7 +186,7 @@
     $('faceListNote').textContent = !it ? 'Sube un archivo para ver sus caras.'
       : busy ? (it.kind === 'video' ? 'Buscando las caras del video…' : 'Buscando caras…')
       : !hs.length ? 'No encontramos caras. Si hay alguna, tócala en la imagen para cubrirla.'
-      : 'Toca una cara para cubrirla o dejarla visible.';
+      : 'Un clic muestra la cara en la imagen; doble clic la cubre o la deja visible.';
     const box = $('faceList');
     const key = JSON.stringify([it && it.id, hs.map(h => [h.fid = h.fid || ++uid, h.keep, h === state.sel, thumbOf(it, h).length])]);
     if (key === facesShown) return;
@@ -196,17 +196,27 @@
       b.setAttribute('aria-pressed', String(!h.keep));
       if (h === state.sel) b.classList.add('sel');
       const label = `Cara ${i + 1}: ${h.keep ? 'visible' : 'cubierta'}`;
-      b.setAttribute('aria-label', label + (h.keep ? '. Toca para cubrirla' : '. Toca para dejarla visible')); b.title = label;
+      b.setAttribute('aria-label', label + '. Un toque la muestra; doble toque ' + (h.keep ? 'la cubre' : 'la deja visible')); b.title = label;
       const url = thumbOf(it, h);
       b.innerHTML = `<span class="fi-pic">${url ? `<img alt="" src="${url}">` : ''}<span class="fi-mk" aria-hidden="true">${h.keep ? '' : '✓'}</span></span><span class="fi-txt">${h.keep ? 'Visible' : 'Cubierta'}</span>`;
+      // One click: show that face (selected in the image; in a video, at the moment of its picture).
+      // Two clicks in a row on the same face: cover it or leave it visible. Timed by hand, so a
+      // double tap on a phone works too (the list is drawn again after the first click).
       b.onclick = () => {
+        const now = performance.now(), twice = lastPick.h === h && now - lastPick.t < 400;
+        lastPick = { h: twice ? null : h, t: now };
+        if (twice) return setKeep(it, h, !h.keep);
         state.sel = h;
         if (it.kind === 'video') { ev.pause(); if (h.thumbT != null && !h.static) ev.currentTime = h.thumbT; }
-        setKeep(it, h, !h.keep);
+        draw();
       };
       box.appendChild(b);
     });
+    // Keep the selected face in view inside the list
+    const sel = box.querySelector('.sel');
+    if (sel && (sel.offsetTop < box.scrollTop || sel.offsetTop + sel.offsetHeight > box.scrollTop + box.clientHeight)) box.scrollTop = sel.offsetTop - 8;
   }
+  let lastPick = { h: null, t: 0 };
   $('faceAll').onchange = e => {
     const it = cur(); if (!loaded(it)) return;
     handlesOf(it).forEach(h => { h.keep = !e.target.checked; h.manual = true; });
@@ -596,8 +606,9 @@
       else if (st.mode === 'pixel') drawPixel(c, m, st.intensity);
       else drawSticker(c, m, st);
       if (withUI && m.h === state.sel) {
-        c.save(); c.lineWidth = Math.max(2, it.w / 400); c.setLineDash([c.lineWidth * 4, c.lineWidth * 3]);
-        c.strokeStyle = '#FFD700'; ellipse(c, { ...m, r: m.r * (st.mode === 'sticker' ? 1.08 : 1) }); c.stroke();
+        const lw = Math.max(3, it.w / 260), sm = { ...m, r: m.r * (st.mode === 'sticker' ? 1.08 : 1) + lw };
+        c.save(); c.lineWidth = lw * 2.2; c.strokeStyle = 'rgba(0,0,128,.55)'; ellipse(c, sm); c.stroke();
+        c.lineWidth = lw; c.setLineDash([lw * 4, lw * 3]); c.strokeStyle = '#FFD700'; ellipse(c, sm); c.stroke();
         c.restore();
       }
     });

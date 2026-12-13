@@ -136,7 +136,7 @@
   .face-all output{font-size:13px;font-weight:700;color:var(--muted)}
   .check{display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer}
   .check input{width:20px;height:20px;accent-color:var(--blue);margin:0}
-  .face-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:12px 8px;max-height:340px;overflow-y:auto;padding:4px 2px}
+  .face-list{position:relative;display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:12px 8px;max-height:340px;overflow-y:auto;padding:4px 2px}
   .face-list:empty{display:none}
   .face-item{border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;color:var(--ink)}
   .fi-pic{position:relative;width:60px;height:60px;border-radius:50%;border:3px solid var(--teal);background:var(--paper)}
@@ -145,7 +145,8 @@
   .face-item[aria-pressed="true"] .fi-pic img{filter:saturate(.6)}
   .fi-mk{position:absolute;right:-5px;bottom:-5px;width:22px;height:22px;border-radius:50%;background:var(--white);border:2px solid var(--teal);display:grid;place-items:center;font:700 13px/1 var(--body);color:var(--white)}
   .face-item[aria-pressed="true"] .fi-mk{background:var(--blue);border-color:var(--blue)}
-  .face-item.sel .fi-pic{outline:3px dashed #E0B000;outline-offset:3px}
+  .face-item.sel .fi-pic{outline:4px solid #FFD700;outline-offset:3px;box-shadow:0 0 0 9px rgba(255,215,0,.35)}
+  .face-item.sel .fi-txt{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
   .fi-txt{font-size:12px;font-weight:700}
   .face-item[aria-pressed="false"] .fi-txt{color:var(--teal)}
   .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;font-weight:600}
@@ -535,7 +536,7 @@
           <summary>Qué caras cubrir</summary>
           <ul>
             <li>En cada archivo te mostramos la lista de caras que encontramos, cada una con una foto pequeña sacada del mismo archivo. En los videos, cada cara aparece una vez aunque se mueva.</li>
-            <li>Todas las caras empiezan cubiertas. Toca una cara de la lista para dejarla visible y vuelve a tocarla para cubrirla. <b>Cubrir todas</b> las marca o desmarca de una vez.</li>
+            <li>Todas las caras empiezan cubiertas. Con un clic en una cara de la lista la destacamos en la imagen (en un video, saltamos al momento en que aparece). Con doble clic la dejas visible, y con otro doble clic vuelves a cubrirla. <b>Cubrir todas</b> las marca o desmarca de una vez.</li>
             <li>Lo que eliges vale solo para ese archivo.</li>
             <li>En un video, si una persona sale y vuelve a entrar, o se da vuelta, puede aparecer más de una vez en la lista: revisa cada una.</li>
             <li>Si no encontramos una cara, tócala en la imagen para cubrirla. También aparecerá en la lista.</li>
