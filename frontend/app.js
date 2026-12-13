@@ -26,7 +26,7 @@
   const MAX_FILES = 50, DETECT_CONCURRENCY = 3, MAX_SIDE = 2400;
   // Videos: the browser samples frames, the backend finds faces in them, video-tracks.js follows
   // each face between samples. The video file itself is never uploaded.
-  const MAX_VIDEO_SECONDS = 60, MAX_SAMPLES = 240, MIN_STEP = 0.25, VIDEO_SIDE = 1280, REF_EVERY = 6;
+  const MAX_VIDEO_SECONDS = 60, MAX_SAMPLES = 240, MIN_STEP = 0.25, VIDEO_SIDE = 1280;
   // Measured with the deployed backend (Dec 2026): each frame takes about 1 s to analyse and 3
   // go at the same time, so 4 frames per second of video take about 1.5 s. Used for the first
   // estimate; once some frames are back, the time left comes from the real pace.
@@ -43,8 +43,7 @@
   // sel: the selected mask (photo) or track (video), or null
   // def: the mask style shown while there are no files, and the one new files start with (the
   // last one chosen). Each file keeps its own copy in item.style.
-  const state = { def: { mode: 'blur', intensity: 80, sticker: EMOJIS[1], customSticker: null }, items: [], current: null, sel: null, cover: 'all', refs: [], picks: [], chosen: new Set() };
-  const MAX_REFS = 10;
+  const state = { def: { mode: 'blur', intensity: 80, sticker: EMOJIS[1], customSticker: null }, items: [], current: null, sel: null, chosen: new Set() };
   const $ = id => document.getElementById(id);
   const canvas = $('canvas'), ctx = canvas.getContext('2d');
   const supportsFilter = 'filter' in ctx;
@@ -134,169 +133,85 @@
   $('intensity').oninput = e => setStyle(s => { s.intensity = +e.target.value; });
   updateBlurPreview();
 
-  /* ---------- Which faces to cover: chosen for each file ----------
-     all: every face. except: every face but some people (state.refs). pick: only some people
-     (state.picks); every other face stays visible.
-     The mode belongs to each file (item.cover); the two lists of people are shared by every
-     file, so a person chosen in one file is looked for in all the files with that mode.
-     state.cover is the mode shown while there are no files, and the one new files start with.
-     A person is a photo of their face: uploaded, or cut from a face tapped in the user's own
-     files. Those photos are re-encoded (no EXIF) and only sent along with each detection
-     request; the backend compares them with CompareFaces and must not store them. */
-  const modeOf = it => (it && it.cover) || state.cover;
-  const listFor = mode => (mode === 'pick' ? state.picks : mode === 'except' ? state.refs : []);
-  const people = it => listFor(modeOf(it));
-  // Whether an automatic face stays visible. cmp, hits: how many times it was compared with the
-  // people of the list, and matched. When we are not sure, the face is covered: to stay visible
-  // in "except" it must match most of the time; in "pick" a single match covers it.
-  function autoKeep(h, it) {
-    const mode = modeOf(it);
-    if (mode === 'except') return h.cmp > 0 && h.hits / h.cmp >= Tracks.KEEP_RATIO;
-    if (mode === 'pick') return !state.picks.length || (h.cmp > 0 && h.hits === 0);
-    return false;
-  }
-  // Faces the user decided by hand (manual) keep their choice; the rest follow the file's mode
-  const applyRule = (h, it) => { if (h.auto && !h.manual) h.keep = autoKeep(h, it); };
-  // Changing a file's mode undoes the choices made by hand on its detected faces: ask first,
-  // in a box like the rest of the page, when there are any
-  const MODE_TEXT = {
-    all: ['Todas', 'se cubrirán todas las caras'],
-    except: ['Todas menos algunas', 'se cubrirán todas las caras, menos las de las personas que elijas'],
-    pick: ['Solo algunas', 'solo se cubrirán las personas que elijas y las demás caras quedarán a la vista'],
-  };
-  document.querySelectorAll('[data-cover]').forEach(b => b.onclick = () => {
-    const it = cur(), mode = b.dataset.cover;
-    if (modeOf(it) === mode) return;
-    const n = it ? handlesOf(it).filter(h => h.auto && h.manual).length : 0;
-    if (!n) return setCover(it, mode);
-    const [name, rule] = MODE_TEXT[mode], dlgC = $('coverConfirm');
-    $('ccTitle').textContent = `¿Cambiar este archivo a «${name}»?`;
-    $('ccText').textContent = (n === 1 ? 'En este archivo ajustaste a mano una cara, cubriéndola o dejándola a la vista. ' : `En este archivo ajustaste a mano ${n} caras, cubriéndolas o dejándolas a la vista. `)
-      + `Si cambias de modo, esos ajustes se pierden y ${rule}. Los demás archivos no cambian.`;
-    $('ccOk').onclick = () => { dlgC.close(); setCover(it, mode); };
-    $('ccCancel').onclick = () => dlgC.close();
-    dlgC.showModal(); $('ccCancel').focus();
-  });
-  function setCover(it, mode) {
-    if (!it) { state.cover = mode; syncCover(); return; }
-    it.cover = mode;
-    handlesOf(it).forEach(h => { h.manual = false; });
-    syncCover(); rematch(it); draw();
-  }
-  // The panel shows the mode and the people of the file on screen
-  function syncCover() {
-    const it = cur(), mode = modeOf(it);
-    document.querySelectorAll('[data-cover]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.cover === mode)));
-    $('refField').hidden = mode === 'all';
-    $('coverNote').hidden = !!it; // the details are in the "Cómo funciona" section
-    renderRefs();
-  }
-  $('refFile').onchange = async e => {
-    const mode = modeOf(cur()), list = listFor(mode);
-    const files = [...e.target.files].filter(f => f.type.startsWith('image/')).slice(0, MAX_REFS - list.length);
-    e.target.value = '';
-    for (const f of files) {
-      const blob = await reencode(f, 1200);
-      if (blob) list.push({ id: ++uid, blob, url: URL.createObjectURL(blob), bad: false });
-    }
-    renderRefs(); rematchMode(mode);
-  };
-  function reencode(file, max) {
-    return new Promise(res => {
-      const url = URL.createObjectURL(file), im = new Image();
-      im.onload = () => {
-        const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
-        c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
-        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
-        c.toBlob(res, 'image/jpeg', 0.92);
-      };
-      im.onerror = () => { URL.revokeObjectURL(url); res(null); };
-      im.src = url;
-    });
-  }
-  // A person from a face in the user's files: the face with some margin, from the frame on screen
-  // h: the face tapped. It is linked to the new person (h.person), so removing the person from
-  // the list also undoes the choice made on that face.
-  async function personFromFace(it, m, mode, h) {
-    const list = listFor(mode);
-    if (list.length >= MAX_REFS) return;
-    const full = document.createElement('canvas'); full.width = it.w; full.height = it.h;
-    full.getContext('2d').drawImage(it.kind === 'video' ? ev : it.img, 0, 0, it.w, it.h);
-    const side = Math.min(Math.round(m.r * 3), it.w, it.h);
-    const sx = Math.max(0, Math.min(it.w - side, Math.round(m.x - side / 2))), sy = Math.max(0, Math.min(it.h - side, Math.round(m.y - side / 2)));
-    // Small faces are enlarged: CompareFaces needs a face of some size in the reference
-    const out = Math.max(240, Math.min(600, side)), c = document.createElement('canvas'); c.width = c.height = out;
-    c.getContext('2d').drawImage(full, sx, sy, side, side, 0, 0, out, out);
-    const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.92));
-    if (!blob) return;
-    const person = { id: ++uid, blob, url: URL.createObjectURL(blob), bad: false, fromFile: true };
-    list.push(person); h.person = person.id;
-    renderRefs(); scheduleRematch(mode);
-  }
-  // Each chosen person is either covered (state.picks) or visible (state.refs) in every file.
-  // A person changes side: the faces they were chosen from change at once, and the files of both
-  // modes are checked again. If the other list is full, the person just leaves.
-  const sideOf = id => (state.picks.some(p => p.id === id) ? 'pick' : state.refs.some(p => p.id === id) ? 'except' : null);
-  function movePerson(r, from) {
-    const src = listFor(from), i = src.indexOf(r);
-    if (i < 0) return;
-    src.splice(i, 1);
-    const to = from === 'pick' ? 'except' : 'pick', dst = listFor(to), stays = dst.length < MAX_REFS;
-    if (stays) dst.push(r); else URL.revokeObjectURL(r.url);
-    state.items.forEach(it => handlesOf(it).forEach(h => {
-      if (h.person !== r.id) return;
-      if (stays) { h.keep = to === 'except'; h.manual = true; } else { h.manual = false; delete h.person; }
-      it.reviewed = false;
-    }));
-    renderRefs(); rematchMode('pick'); rematchMode('except');
-  }
-  function renderRefs() {
-    const mode = modeOf(cur()), box = $('refs'), list = listFor(mode), pick = mode === 'pick'; box.innerHTML = '';
-    $('refTitle').textContent = pick ? 'Personas que se cubrirán' : 'Personas que quedarán visibles';
-    list.forEach(r => {
-      const d = document.createElement('div'); d.className = 'ref' + (r.bad ? ' bad' : '') + (pick ? ' cover' : '');
-      const move = pick ? 'Dejar visible a esta persona (pasa a «Todas menos algunas»)' : 'Volver a cubrir a esta persona (pasa a «Solo algunas»)';
-      d.innerHTML = `<img alt="Persona ${pick ? 'que se cubrirá' : 'que quedará visible'}" src="${r.url}"><button type="button" class="x" aria-label="${move}" title="${move}">×</button>`;
-      if (r.bad) d.title = 'No encontramos una cara en esta foto';
-      d.querySelector('.x').onclick = () => movePerson(r, mode);
-      box.appendChild(d);
-    });
-    if (list.length < MAX_REFS) {
-      const add = document.createElement('label'); add.className = 'ref-add'; add.htmlFor = 'refFile';
-      add.setAttribute('aria-label', pick ? 'Subir foto de una persona que se cubrirá' : 'Subir foto de una persona que quedará visible'); add.textContent = '+';
-      box.appendChild(add);
-    }
-    $('refCount').textContent = list.length;
-    const bad = list.filter(r => r.bad).length;
-    $('refNote').className = 'note' + (bad ? ' warn' : '');
-    $('refNote').hidden = !bad && list.length > 0;
-    $('refNote').textContent = bad
-      ? `En ${bad === 1 ? 'una de estas fotos' : bad + ' de estas fotos'} (borde rojo) no encontramos una cara. Prueba con otra donde se vea de frente.`
-      : 'Toca una cara en tus archivos o sube una foto (+).';
-  }
+  /* ---------- Which faces to cover: a list for each file ----------
+     Every face found in a file (in a video, each face followed through it) is listed with a
+     small picture cut from the file. Pressed: covered. New faces start covered; the choice
+     belongs to that file only. The pictures are kept in this tab's memory only. */
   const loaded = it => !!(it && (it.img || (it.kind === 'video' && it.w)));
-  // A file must be checked again (its mode, or the people of its mode, changed). Without people
-  // to compare, the rule is applied right away. Otherwise photos are detected again (one request
-  // each) and analysed videos only compare the frames used for comparing, keeping their tracks.
-  function rematch(it) {
-    if (!loaded(it)) return;
-    it.reviewed = false;
-    const done = it.kind === 'video' ? it.analyzed : ['ready', 'error'].includes(it.status);
-    if (done && !people(it).length) {
-      handlesOf(it).forEach(h => { h.cmp = h.hits = 0; applyRule(h, it); });
-      if (it.status === 'ready') it.note = it.kind === 'video' ? videoNote(it) : photoNote(it, it.masks.filter(m => m.auto).length);
-      if (cur() === it) draw(); else refresh();
-    } else enqueueDetect(it, 'match');
+  const THUMB = 96;
+  // Square picture of a face from src (an image, video or canvas of size w x h)
+  function cutThumb(src, w, h, x, y, r) {
+    const side = Math.max(8, Math.min(Math.round(r * 2.6), w, h));
+    const sx = Math.max(0, Math.min(w - side, Math.round(x - side / 2))), sy = Math.max(0, Math.min(h - side, Math.round(y - side * 0.55)));
+    const c = document.createElement('canvas'); c.width = c.height = THUMB;
+    c.getContext('2d').drawImage(src, sx, sy, side, side, 0, 0, THUMB, THUMB);
+    return c.toDataURL('image/jpeg', 0.8);
   }
-  // The people of a mode changed: every file with that mode is checked again
-  function rematchMode(mode) {
-    clearTimeout(rematchTimers[mode]);
-    state.items.filter(it => modeOf(it) === mode).forEach(rematch);
-    if (cur()) draw(); else refresh();
+  // Where a face of the list is drawn: photos at their mask; videos at the moment its picture was taken
+  function thumbOf(it, h) {
+    if (it.kind !== 'video') {
+      const key = `${Math.round(h.x)},${Math.round(h.y)},${Math.round(h.r)}`;
+      if (h.thumbKey !== key) { h.thumbUrl = cutThumb(it.img, it.w, it.h, h.x, h.y, h.r); h.thumbKey = key; }
+    } else if (!h.thumbUrl && h.static && ev.dataset.id === String(it.id) && ev.readyState >= 2) {
+      // A fixed mask added by hand: its picture comes from the frame on screen
+      const c = document.createElement('canvas'); c.width = it.w; c.height = it.h;
+      c.getContext('2d').drawImage(ev, 0, 0, it.w, it.h);
+      const k = h.keys[0]; h.thumbUrl = cutThumb(c, it.w, it.h, k.x + h.dx, k.y + h.dy, k.r * h.scale); h.thumbT = ev.currentTime;
+    }
+    return h.thumbUrl || '';
   }
-  // Taps come in bursts: wait a moment before checking the files again
-  const rematchTimers = {};
-  const scheduleRematch = mode => { clearTimeout(rematchTimers[mode]); rematchTimers[mode] = setTimeout(() => rematchMode(mode), 1500); };
+  // After a video is analysed: one picture of each face, where it looks largest
+  async function videoThumbs(item, stale) {
+    const v = item.av, c = document.createElement('canvas'); c.width = item.w; c.height = item.h;
+    const cx = c.getContext('2d');
+    const todo = item.tracks.filter(h => h.auto && !h.thumbUrl).map(h => ({ h, k: h.keys.reduce((a, b) => (b.r > a.r ? b : a)) }))
+      .sort((p, q) => p.k.t - q.k.t);
+    for (const { h, k } of todo) {
+      if (stale()) return;
+      await seekTo(v, k.t);
+      cx.drawImage(v, 0, 0, item.w, item.h);
+      h.thumbUrl = cutThumb(c, item.w, item.h, k.x, k.y, k.r / 1.25); h.thumbT = k.t;
+    }
+  }
+  // A choice made on a face: from the list, the button of the selected face, or "Cubrir todas"
+  function setKeep(it, h, keep) { h.keep = keep; h.manual = true; it.reviewed = false; draw(); }
+  let facesShown = '';
+  function renderFaces() {
+    const it = cur(), ok = loaded(it), hs = ok ? handlesOf(it) : [], busy = !!(it && PENDING.includes(it.status));
+    const covered = hs.filter(h => !h.keep).length;
+    $('faceAllRow').hidden = hs.length < 2;
+    $('faceAll').checked = hs.length > 0 && covered === hs.length;
+    $('faceAll').indeterminate = covered > 0 && covered < hs.length;
+    $('faceCount').textContent = hs.length ? `${covered} de ${hs.length} cubiertas` : '';
+    $('faceListNote').textContent = !it ? 'Sube un archivo para ver sus caras.'
+      : busy ? (it.kind === 'video' ? 'Buscando las caras del video…' : 'Buscando caras…')
+      : !hs.length ? 'No encontramos caras. Si hay alguna, tócala en la imagen para cubrirla.'
+      : 'Toca una cara para cubrirla o dejarla visible.';
+    const box = $('faceList');
+    const key = JSON.stringify([it && it.id, hs.map(h => [h.fid = h.fid || ++uid, h.keep, h === state.sel, thumbOf(it, h).length])]);
+    if (key === facesShown) return;
+    facesShown = key; box.innerHTML = '';
+    hs.forEach((h, i) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'face-item';
+      b.setAttribute('aria-pressed', String(!h.keep));
+      if (h === state.sel) b.classList.add('sel');
+      const label = `Cara ${i + 1}: ${h.keep ? 'visible' : 'cubierta'}`;
+      b.setAttribute('aria-label', label + (h.keep ? '. Toca para cubrirla' : '. Toca para dejarla visible')); b.title = label;
+      const url = thumbOf(it, h);
+      b.innerHTML = `<span class="fi-pic">${url ? `<img alt="" src="${url}">` : ''}<span class="fi-mk" aria-hidden="true">${h.keep ? '' : '✓'}</span></span><span class="fi-txt">${h.keep ? 'Visible' : 'Cubierta'}</span>`;
+      b.onclick = () => {
+        state.sel = h;
+        if (it.kind === 'video') { ev.pause(); if (h.thumbT != null && !h.static) ev.currentTime = h.thumbT; }
+        setKeep(it, h, !h.keep);
+      };
+      box.appendChild(b);
+    });
+  }
+  $('faceAll').onchange = e => {
+    const it = cur(); if (!loaded(it)) return;
+    handlesOf(it).forEach(h => { h.keep = !e.target.checked; h.manual = true; });
+    it.reviewed = false; draw();
+  };
 
 
   /* ---------- Loading many files ---------- */
@@ -332,7 +247,7 @@
     const skipped = all.length - accepted.length;
     flash = skipped ? `${skipped} archivo${skipped === 1 ? '' : 's'} no se agregó: solo fotos y videos, hasta ${MAX_FILES} en total.` : '';
     accepted.forEach(file => {
-      const item = { id: ++uid, name: file.name, kind: file.type.startsWith('video/') ? 'video' : 'image', url: URL.createObjectURL(file), masks: [], status: 'loading', note: '', warn: false, token: 0, cover: state.cover, style: { ...state.def } };
+      const item = { id: ++uid, name: file.name, kind: file.type.startsWith('video/') ? 'video' : 'image', url: URL.createObjectURL(file), masks: [], status: 'loading', note: '', warn: false, token: 0, style: { ...state.def } };
       state.items.push(item);
       if (item.kind === 'video') return loadVideo(item);
       const img = new Image();
@@ -385,9 +300,8 @@
   const API_URL = (window.RESGUARDO_API_URL
     || (LOCAL ? 'http://localhost:8000' : 'https://yr7l5pqb4vxhxvfru23podzzke0zsgim.lambda-url.us-east-2.on.aws')).replace(/\/$/, '');
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  async function postDetect(blob, refs) {
+  async function postDetect(blob) {
     const form = new FormData(); form.append('file', blob, 'imagen.jpg');
-    refs.forEach((r, i) => form.append('references', r.blob, `referencia-${i + 1}.jpg`));
     for (let attempt = 0; ; attempt++) {
       const resp = await fetch(API_URL + '/detect-faces', { method: 'POST', body: form });
       // 429: too many requests at once (Lambda's limit). Wait and try again.
@@ -400,19 +314,11 @@
       return resp.json();
     }
   }
-  const toBox = (b, pad) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2, r: Math.max(b.width / 2, b.height / 2.4) * pad, match: b.match === true, conf: b.confidence });
-  function markRefs(refs, withoutFace) {
-    let changed = false;
-    refs.forEach((r, i) => { const bad = withoutFace.has(i); if (r.bad !== bad) { r.bad = bad; changed = true; } });
-    if (changed) renderRefs();
-  }
+  const toBox = (b, pad) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2, r: Math.max(b.width / 2, b.height / 2.4) * pad, conf: b.confidence });
 
-  // job: 'detect' finds the faces; 'match' (videos already analyzed) only compares them again
-  // with the people of the list
   const queue = []; let active = 0;
-  function enqueueDetect(item, job = 'detect') {
+  function enqueueDetect(item) {
     item.reviewed = false; item.status = 'queued'; item.token++;
-    item.job = item.kind === 'video' && job === 'match' && item.analyzed && !(queue.includes(item) && item.job === 'detect') ? 'match' : 'detect';
     if (!queue.includes(item)) queue.push(item);
     pump(); refresh();
   }
@@ -420,28 +326,20 @@
     while (active < DETECT_CONCURRENCY && queue.length) {
       const it = queue.shift(); if (it.removed) continue;
       active++;
-      (it.kind !== 'video' ? detectItem(it) : it.job === 'match' ? matchVideo(it) : analyzeVideo(it)).finally(() => { active--; pump(); refresh(); });
+      (it.kind !== 'video' ? detectItem(it) : analyzeVideo(it)).finally(() => { active--; pump(); refresh(); });
     }
   }
   const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
   function photoNote(item, n) {
-    const kept = item.masks.filter(m => m.keep).length, cov = item.masks.length - kept;
     item.warn = false;
-    if (!n) return 'No encontramos rostros. Puedes marcarlos a mano con un clic.';
-    const mode = modeOf(item);
-    if (mode === 'pick') return state.picks.length
-      ? `Encontramos ${plural(n, 'rostro', 'rostros')}: cubrimos ${cov} y ${plural(kept, 'queda visible', 'quedan visibles')}. Toca otra cara para cubrirla también.`
-      : `Encontramos ${plural(n, 'rostro', 'rostros')}. Toca las caras que quieras cubrir.`;
-    if (mode === 'except' && state.refs.length && !kept) { item.warn = true; return `Encontramos ${plural(n, 'rostro', 'rostros')}, pero ninguno de las personas que quedarán visibles, así que los cubrimos todos. Si sí aparece alguna, selecciona su cara y elige "Dejar esta cara visible".`; }
-    return `Encontramos ${plural(n, 'rostro', 'rostros')}` + (kept ? ` y dejamos ${kept} visible${kept === 1 ? '' : 's'}` : '') + '. Revisa que no falte ninguno: puedes agregar más con un clic.';
+    return n ? `Encontramos ${plural(n, 'rostro', 'rostros')}. Revisa que no falte ninguno: puedes agregar más con un clic.`
+      : 'No encontramos rostros. Puedes marcarlos a mano con un clic.';
   }
   function videoNote(item) {
-    const auto = item.tracks.filter(t => t.auto), kept = auto.filter(t => t.keep).length, n = item.n || 0, failed = item.failed || 0;
+    const auto = item.tracks.filter(t => t.auto), n = item.n || 0, failed = item.failed || 0;
     item.warn = failed > 0;
-    const pick = modeOf(item) === 'pick';
     return (!auto.length ? 'No encontramos rostros en el video. Puedes agregar una máscara fija con un clic.'
-      : pick && !state.picks.length ? `Encontramos ${plural(auto.length, 'rostro', 'rostros')}. Pausa o avanza de a poco con ‹ › y toca las caras que quieras cubrir: las seguimos en el resto del video.`
-      : `Encontramos ${plural(auto.length, 'rostro', 'rostros')} en el video` + (kept ? ` y ${plural(kept, 'queda visible', 'quedan visibles')}` : '') + '. Reproduce el video, o avanza de a poco con ‹ ›, para revisar que las máscaras sigan cada cara.')
+      : `Encontramos ${plural(auto.length, 'rostro', 'rostros')} en el video. Reproduce el video, o avanza de a poco con ‹ ›, para revisar que las máscaras sigan cada cara.`)
       + (failed ? ` No pudimos analizar ${failed} de ${n} momentos del video: revísalo con atención antes de descargar.` : '');
   }
   const errorNote = (e, video) => e && e.daily
@@ -455,17 +353,15 @@
       const clean = document.createElement('canvas'); clean.width = item.w; clean.height = item.h;
       clean.getContext('2d').drawImage(item.img, 0, 0, item.w, item.h);
       const blob = await new Promise(res => clean.toBlob(res, 'image/jpeg', 0.92));
-      const refs = people(item).slice();
-      const { faces = [], references_without_face = [] } = await postDetect(blob, refs);
+      const { faces = [] } = await postDetect(blob);
       if (item.removed || token !== item.token) return;
-      if (refs.length) markRefs(refs, new Set(references_without_face));
       // Detecting again replaces the automatic masks, but a face the user decided by hand keeps that choice
       const manual = item.masks.filter(m => m.auto && m.manual);
       item.masks = item.masks.filter(m => !m.auto);
       faces.forEach(b => {
-        const f = toBox(b, 1.15), m = { auto: true, x: f.x, y: f.y, r: f.r, conf: f.conf, cmp: refs.length ? 1 : 0, hits: f.match ? 1 : 0 };
+        const f = toBox(b, 1.15), m = { auto: true, x: f.x, y: f.y, r: f.r, conf: f.conf, keep: false };
         const old = manual.find(o => Math.hypot(o.x - m.x, o.y - m.y) < o.r);
-        if (old) { Object.assign(m, { manual: true, keep: old.keep, person: old.person, x: old.x, y: old.y, r: old.r }); if (state.sel === old) state.sel = m; } else applyRule(m, item);
+        if (old) { Object.assign(m, { manual: true, keep: old.keep, fid: old.fid, x: old.x, y: old.y, r: old.r }); if (state.sel === old) state.sel = m; }
         item.masks.push(m);
       });
       item.status = 'ready'; item.note = photoNote(item, faces.length);
@@ -501,7 +397,6 @@
     try { await prev; return await fn(item); } finally { release(); }
   }
   const analyzeVideo = item => oneAtATime(item, analyzeVideoNow);
-  const matchVideo = item => oneAtATime(item, matchVideoNow);
   /* Following faces between samples (Tracks.follow in video-tracks.js): small grey copies of each
      sample and of SUB frames between each two samples. They never leave the browser and are
      dropped as soon as the faces of both samples around them are back and have been followed. */
@@ -561,15 +456,15 @@
     };
   }
 
-  // Sends the frames at the samples `indices` (refsAt(i): people sent with sample i).
-  // follow: also follow the faces between samples (only when analysing the whole video).
+  // Sends the frames at the samples `indices`.
+  // follow: also follow the faces between samples.
   // Returns { frames: [{ i, t, compared, faces }] (faces [] when it failed), failed, daily }.
-  async function sendSamples(item, indices, refsAt, stale, follow = false) {
+  async function sendSamples(item, indices, stale, follow = false) {
     const v = item.av, step = item.step, fol = follow ? makeFollower(item) : null, end = Math.max(0, item.duration - 0.05);
     if (v.readyState < 2) await once(v, 'loadeddata');
     const c = document.createElement('canvas'); c.width = item.w; c.height = item.h;
     const cx = c.getContext('2d');
-    const frames = [], inflight = new Set(), noFace = new Set(), used = new Set();
+    const frames = [], inflight = new Set();
     let done = 0, failed = 0, daily = false;
     Object.assign(item, { started: performance.now(), total: indices.length, done: 0 });
     for (const i of indices) {
@@ -580,12 +475,10 @@
       const t = Number.isFinite(shown) && Math.abs(shown - target) < step / 2 ? shown : target;
       cx.drawImage(v, 0, 0, item.w, item.h);
       const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
-      const refs = refsAt(i);
-      const p = postDetect(blob, refs)
-        .then(({ faces = [], references_without_face = [] }) => {
-          const f = { i, t, compared: refs.length > 0, faces: faces.map(b => toBox(b, 1.25)) };
+      const p = postDetect(blob)
+        .then(({ faces = [] }) => {
+          const f = { i, t, compared: false, faces: faces.map(b => toBox(b, 1.25)) };
           frames.push(f); if (fol) fol.result(i, f);
-          if (refs.length) { used.add(refs); references_without_face.forEach(j => noFace.add(j)); }
         })
         .catch(e => { failed++; if (e && e.daily) daily = true; const f = { i, t, compared: false, faces: [] }; frames.push(f); if (fol) fol.result(i, f); })
         .finally(() => { inflight.delete(p); done++; if (!stale()) { item.done = done; item.progress = done / indices.length; refresh(); } });
@@ -598,7 +491,6 @@
     if (fol) fol.clear();
     if (stale()) return null;
     if (failed === indices.length) { const e = new Error('no frame analyzed'); e.daily = daily; throw e; }
-    used.forEach(refs => markRefs(refs, noFace));
     frames.sort((a, b) => a.i - b.i);
     return { frames, failed };
   }
@@ -610,66 +502,24 @@
       // Samples at 0, step, 2·step… : 4 per second (up to MAX_SAMPLES), so masks follow faces closely
       const n = Math.max(1, Math.min(MAX_SAMPLES, Math.ceil(item.duration / MIN_STEP)));
       item.n = n; item.step = item.duration / n;
-      const refs = people(item).slice();
-      // Comparing with the references in every frame would multiply the cost: every 1.5 s is enough
-      const res = await sendSamples(item, [...Array(n).keys()], i => (refs.length && i % REF_EVERY === 0 ? refs : []), stale, true);
+      const res = await sendSamples(item, [...Array(n).keys()], stale, true);
       if (!res) return;
       item.failed = res.failed;
       // Analysing again rebuilds the tracks; a face the user decided by hand keeps that choice
       const manual = item.tracks.filter(t => t.auto && t.manual), step = item.step;
       item.tracks = item.tracks.filter(t => !t.auto).concat(Tracks.build(res.frames).map(tr => {
-        const h = { auto: true, keys: tr.keys, cmp: tr.cmp, hits: tr.hits, dx: 0, dy: 0, scale: 1 };
+        const h = { auto: true, keys: tr.keys, keep: false, dx: 0, dy: 0, scale: 1 };
         const old = manual.find(o => tr.keys.filter(k => { const p = Tracks.at(o.keys, k.t, step); return p && Math.hypot(p.x - k.x, p.y - k.y) < p.r; }).length * 2 > tr.keys.length);
-        if (old) { Object.assign(h, { manual: true, keep: old.keep, person: old.person, dx: old.dx, dy: old.dy, scale: old.scale }); if (state.sel === old) state.sel = h; } else applyRule(h, item);
+        if (old) { Object.assign(h, { manual: true, keep: old.keep, fid: old.fid, dx: old.dx, dy: old.dy, scale: old.scale }); if (state.sel === old) state.sel = h; }
         return h;
       }));
+      await videoThumbs(item, stale);
+      if (stale()) return;
       item.analyzed = true; item.status = 'ready'; item.note = videoNote(item);
     } catch (e) {
       if (stale()) return;
       item.status = 'error'; item.warn = true; item.note = errorNote(e, true);
     }
-    if (cur() === item) draw();
-  }
-  // The people changed: compare again only the frames used for comparing, and give each result
-  // to the track that is at that face at that moment. The tracks themselves stay as they are.
-  async function matchVideoNow(item) {
-    const token = item.token, stale = () => item.removed || token !== item.token;
-    if (stale()) return;
-    item.status = 'detecting'; item.progress = 0; item.warn = false; refresh();
-    const auto = item.tracks.filter(t => t.auto);
-    let compareFailed = false;
-    try {
-      const refs = people(item).slice(), step = item.step;
-      const res = await sendSamples(item, [...Array(item.n).keys()].filter(i => i % REF_EVERY === 0), () => refs, stale);
-      if (!res) return;
-      auto.forEach(h => { h.cmp = h.hits = 0; });
-      for (const f of res.frames) {
-        if (!f.compared) continue;
-        const pairs = [];
-        f.faces.forEach((d, di) => auto.forEach((h, hi) => {
-          const k = h.keys.reduce((a, b) => (Math.abs(b.t - f.t) < Math.abs(a.t - f.t) ? b : a));
-          const dist = Math.hypot(k.x - d.x, k.y - d.y);
-          if (Math.abs(k.t - f.t) <= step / 2 && dist < Math.max(k.r, d.r)) pairs.push({ di, hi, dist });
-        }));
-        pairs.sort((a, b) => a.dist - b.dist);
-        const usedD = new Set(), usedH = new Set();
-        for (const p of pairs) {
-          if (usedD.has(p.di) || usedH.has(p.hi)) continue;
-          usedD.add(p.di); usedH.add(p.hi);
-          auto[p.hi].cmp++; if (f.faces[p.di].match) auto[p.hi].hits++;
-        }
-      }
-      item.failed = res.failed;
-    } catch (e) {
-      if (stale()) return;
-      // Without the comparison, nobody can be told apart: every face not decided by hand is covered
-      auto.forEach(h => { h.cmp = h.hits = 0; });
-      compareFailed = true;
-    }
-    auto.forEach(h => applyRule(h, item));
-    item.status = 'ready';
-    item.note = videoNote(item) + (compareFailed ? ' No pudimos comparar las caras con las personas elegidas: cubrimos todas las demás.' : '');
-    if (compareFailed) item.warn = true;
     if (cur() === item) draw();
   }
   $('detect').onclick = () => { const it = cur(); if (loaded(it)) enqueueDetect(it); };
@@ -812,9 +662,7 @@
       if (sel) {
         $('size').value = Math.round(it.kind === 'video' ? sel.scale * 100 : sel.r / baseR(it) * 100);
         $('sizeOut').textContent = $('size').value + '%';
-        $('toggleKeep').textContent = sel.keep
-          ? (modeOf(it) === 'pick' && sel.auto ? 'Cubrir a esta persona' : 'Cubrir esta cara')
-          : (modeOf(it) === 'except' && sel.auto ? 'Dejar visible a esta persona' : 'Dejar esta cara visible');
+        $('toggleKeep').textContent = sel.keep ? 'Cubrir esta cara' : 'Dejar esta cara visible';
       }
       $('hint').hidden = handlesOf(it).length > 0 || it.status === 'detecting' || it.status === 'queued';
     }
@@ -835,7 +683,7 @@
     if (isVid && loaded(it)) { if (ev.dataset.id !== String(it.id)) { ev.pause(); ev.src = it.url; ev.dataset.id = it.id; } }
     else if (ev.dataset.id) { ev.pause(); ev.removeAttribute('src'); ev.dataset.id = ''; ev.load(); }
     if (loaded(it)) { canvas.width = it.w; canvas.height = it.h; }
-    syncCover(); syncStyle(); draw(); updateBar();
+    syncStyle(); draw(); updateBar();
   }
 
   /* ---------- Tray + panels ---------- */
@@ -894,6 +742,7 @@
 
   function refresh() {
     const { pending, usable } = renderTray(), it = cur();
+    renderFaces();
     // Paso 3: faces of the current file
     $('facesStep').classList.toggle('locked', !it);
     $('panelFile').textContent = it ? it.name : 'Sube un archivo para empezar';
@@ -911,7 +760,7 @@
       note.className = 'note';
       const left = timeLeft(it);
       note.textContent = `Analizando el video: ${Math.round((it.progress || 0) * 100)}%` + (left ? `, quedan aprox. ${secs(left)}` : '') + `. ${PACE_TEXT}`
-        + (it.job === 'detect' ? ` (este video: unos ${secs(it.duration * SECONDS_PER_VIDEO_SECOND)})` : '')
+        + ` (este video: unos ${secs(it.duration * SECONDS_PER_VIDEO_SECOND)})`
         + '. Enviamos solo algunos cuadros para buscar rostros; el video no sale de tu dispositivo y los cuadros no se guardan.';
     } else if (isVid && it.status === 'queued' && it.duration) {
       note.className = 'note';
@@ -966,11 +815,9 @@
     flash = '';
     if (it.kind === 'video') ev.pause();
     const p = toCanvas(e); let h = hit(masksOf(it, nowOf(it)), p);
-    // "Solo algunas": tapping a visible face covers it, and that person is looked for everywhere
-    if (h && modeOf(it) === 'pick' && h.keep) setKeep(it, h, false);
     if (!h) {
       if (it.kind === 'video') { h = { static: true, keys: [{ t: 0, x: p.x, y: p.y, r: baseR(it) }], keep: false, dx: 0, dy: 0, scale: 1 }; it.tracks.push(h); }
-      else { h = { x: p.x, y: p.y, r: baseR(it) }; it.masks.push(h); }
+      else { h = { x: p.x, y: p.y, r: baseR(it), keep: false }; it.masks.push(h); }
       it.reviewed = false;
     }
     state.sel = h;
@@ -986,31 +833,14 @@
       it.reviewed = false; paint();
     } else canvas.style.cursor = hit(masksOf(it, nowOf(it)), p) ? 'move' : 'crosshair';
   });
-  canvas.addEventListener('pointerup', () => drag = null);
+  // A fixed video mask that was moved gets a new picture in the list
+  canvas.addEventListener('pointerup', () => { if (drag && state.sel && state.sel.static) state.sel.thumbUrl = null; drag = null; refresh(); });
 
   $('size').oninput = e => {
     const it = cur(), m = state.sel; if (!it || !m) return;
-    if (it.kind === 'video') m.scale = (+e.target.value) / 100; else m.r = baseR(it) * (+e.target.value) / 100;
+    if (it.kind === 'video') { m.scale = (+e.target.value) / 100; if (m.static) m.thumbUrl = null; } else m.r = baseR(it) * (+e.target.value) / 100;
     it.reviewed = false; draw();
   };
-  // A choice made by hand on a face. In "except" (made visible) and "pick" (covered), the face
-  // also becomes one of the people of the list, so it is looked for in the other files and in
-  // the rest of the video.
-  // Undoing the choice on the face a person was taken from also takes that person out of the list.
-  // A face chosen from a person that is already in a list moves that person to the other side.
-  function setKeep(it, h, keep) {
-    const mode = modeOf(it), joins = (mode === 'except' && keep) || (mode === 'pick' && !keep);
-    const side = h.person && sideOf(h.person);
-    h.keep = keep; h.manual = true; it.reviewed = false;
-    if (side) {
-      const want = keep ? 'except' : 'pick';
-      if (side !== want) movePerson(listFor(side).find(p => p.id === h.person), side);
-    } else {
-      const m = masksOf(it, nowOf(it)).find(x => x.h === h);
-      if (joins && h.auto && m) personFromFace(it, m, mode, h);
-    }
-    draw();
-  }
   $('toggleKeep').onclick = () => { const it = cur(); if (it && state.sel) setKeep(it, state.sel, !state.sel.keep); };
   $('remove').onclick = () => {
     const it = cur(); if (!it || !state.sel) return;
@@ -1352,13 +1182,11 @@
     state.items.forEach(it => { it.removed = true; dropOut(it); URL.revokeObjectURL(it.url); dropVideo(it.av); });
     state.chosen.clear();
     queue.length = 0; flash = '';
-    [...state.refs, ...state.picks].forEach(r => URL.revokeObjectURL(r.url)); state.refs = []; state.picks = []; state.cover = 'all';
     Object.assign(state, { items: [], current: null, sel: null });
     canvas.width = canvas.height = 0;
     showItem();
   };
 
-  syncCover();
   refresh();
 
   // Installable app (PWA): the service worker only keeps the page's own files, never media

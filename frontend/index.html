@@ -132,14 +132,22 @@
   .thumb.add{border:2px dashed var(--blue);display:grid;place-items:center;cursor:pointer;font:700 28px/1 var(--display);color:var(--blue);text-align:center}
   .thumb.add small{display:block;font:600 11px/1.2 var(--mono);margin-top:4px}
   .thumb.add:hover,.thumb.add.over{background:var(--butter-soft)}
-  .refs{display:flex;flex-wrap:wrap;gap:10px}
-  .ref{position:relative;width:64px;height:64px;border-radius:50%;overflow:visible;flex:none}
-  .ref img{width:64px;height:64px;border-radius:50%;object-fit:cover;border:3px solid var(--teal);display:block}
-  .ref.cover img{border-color:var(--blue)}
-  .ref.bad img{border-color:var(--danger)}
-  .ref .x{position:absolute;right:-4px;top:-4px;width:26px;height:26px;border-radius:50%;border:0;background:var(--blue);color:var(--white);font:700 14px/1 var(--body);display:grid;place-items:center}
-  .ref-add{width:64px;height:64px;border-radius:50%;border:2px dashed var(--blue);display:grid;place-items:center;cursor:pointer;font:700 26px/1 var(--display);color:var(--blue);background:var(--paper)}
-  .ref-add:hover{background:var(--butter-soft)}
+  .face-all{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
+  .face-all output{font-size:13px;font-weight:700;color:var(--muted)}
+  .check{display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer}
+  .check input{width:20px;height:20px;accent-color:var(--blue);margin:0}
+  .face-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:12px 8px;max-height:340px;overflow-y:auto;padding:4px 2px}
+  .face-list:empty{display:none}
+  .face-item{border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;color:var(--ink)}
+  .fi-pic{position:relative;width:60px;height:60px;border-radius:50%;border:3px solid var(--teal);background:var(--paper)}
+  .fi-pic img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
+  .face-item[aria-pressed="true"] .fi-pic{border-color:var(--blue)}
+  .face-item[aria-pressed="true"] .fi-pic img{filter:saturate(.6)}
+  .fi-mk{position:absolute;right:-5px;bottom:-5px;width:22px;height:22px;border-radius:50%;background:var(--white);border:2px solid var(--teal);display:grid;place-items:center;font:700 13px/1 var(--body);color:var(--white)}
+  .face-item[aria-pressed="true"] .fi-mk{background:var(--blue);border-color:var(--blue)}
+  .face-item.sel .fi-pic{outline:3px dashed #E0B000;outline-offset:3px}
+  .fi-txt{font-size:12px;font-weight:700}
+  .face-item[aria-pressed="false"] .fi-txt{color:var(--teal)}
   .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;font-weight:600}
   .legend span{display:flex;align-items:center;gap:6px}
   .legend i{width:14px;height:14px;border-radius:50%;border:3px solid var(--teal)}
@@ -158,15 +166,6 @@
   .vspeed{min-width:46px;padding:0 8px;font:600 12.5px/1 var(--mono)}
   .vstep:hover,.vspeed:hover{background:var(--butter-soft)}
   /* Confirmation before changing which faces to cover */
-  .confirm{width:min(460px,92vw);padding:0;border:0;border-radius:18px;background:var(--white);color:var(--ink);box-shadow:0 30px 80px rgba(0,0,128,.35)}
-  .confirm::backdrop{background:rgba(11,11,92,.55)}
-  .confirm-body{padding:22px 24px 8px}
-  .confirm-body .tag{display:inline-block;margin-bottom:10px}
-  .confirm-body h2{font:700 22px/1.15 var(--display);margin:0 0 10px}
-  .confirm-body p{margin:0 0 10px;font-size:15px;line-height:1.5}
-  .confirm-actions{display:flex;gap:10px;padding:14px 24px 22px}
-  .confirm-actions .btn{flex:1;padding:0 12px;cursor:pointer}
-  @media (max-width:480px){.confirm-actions{flex-direction:column-reverse}}
   /* Review dialog */
   .review{width:min(1100px,94vw);max-height:92vh;padding:0;border:0;border-radius:18px;background:var(--white);color:var(--ink);box-shadow:0 30px 80px rgba(0,0,128,.35)}
   .review[open]{display:flex;flex-direction:column}
@@ -434,18 +433,12 @@
           </div>
           <div class="step">
             <div class="step-head"><h3>Qué caras cubrir</h3><span class="tag">Paso 1</span></div>
-            <div class="seg" role="group" aria-label="Qué caras cubrir">
-              <button type="button" data-cover="all" aria-pressed="true">Todas</button>
-              <button type="button" data-cover="except" aria-pressed="false">Todas menos algunas</button>
-              <button type="button" data-cover="pick" aria-pressed="false">Solo algunas</button>
+            <div class="face-all" id="faceAllRow" hidden>
+              <label class="check"><input type="checkbox" id="faceAll" checked> Cubrir todas</label>
+              <output id="faceCount"></output>
             </div>
-            <p class="note" id="coverNote">Se aplicará a los archivos que agregues.</p>
-            <div class="field" id="refField" hidden>
-              <div class="field-row"><span id="refTitle">Personas que quedarán visibles</span><output id="refCount">0</output></div>
-              <div class="refs" id="refs"></div>
-              <input type="file" id="refFile" accept="image/*" multiple hidden>
-              <p class="note" id="refNote">Toca una cara en tus archivos o sube una foto (+).</p>
-            </div>
+            <div class="face-list" id="faceList" role="group" aria-label="Caras de este archivo"></div>
+            <p class="note" id="faceListNote">Sube un archivo para ver sus caras.</p>
           </div>
 
           <div class="step">
@@ -541,13 +534,11 @@
         <details open>
           <summary>Qué caras cubrir</summary>
           <ul>
-            <li>Cada archivo tiene su propio modo: <b>Todas</b>, <b>Todas menos algunas</b> o <b>Solo algunas</b>. Los archivos nuevos empiezan en «Todas».</li>
-            <li><b>Todas menos algunas:</b> cubrimos todas las caras menos las de las personas que quedarán visibles. Para agregar a alguien, toca su cara y elige «Dejar visible a esta persona», o sube una foto de su cara de frente (+).</li>
-            <li><b>Solo algunas:</b> cubrimos solo a las personas que elijas y las demás caras quedan a la vista. Para agregar a alguien, toca su cara.</li>
-            <li>Las personas que eliges se buscan en todo el video y en todos los archivos con el mismo modo.</li>
-            <li>La × junto a una persona la cambia de lista: si estaba cubierta queda visible y pasa a «Todas menos algunas»; si estaba visible se vuelve a cubrir y pasa a «Solo algunas».</li>
-            <li>Si no estamos seguros de quién es una cara, la cubrimos.</li>
-            <li>Si cambias el modo de un archivo, se pierden los ajustes que hiciste a mano en sus caras. Te avisamos antes.</li>
+            <li>En cada archivo te mostramos la lista de caras que encontramos, cada una con una foto pequeña sacada del mismo archivo. En los videos, cada cara aparece una vez aunque se mueva.</li>
+            <li>Todas las caras empiezan cubiertas. Toca una cara de la lista para dejarla visible y vuelve a tocarla para cubrirla. <b>Cubrir todas</b> las marca o desmarca de una vez.</li>
+            <li>Lo que eliges vale solo para ese archivo.</li>
+            <li>En un video, si una persona sale y vuelve a entrar, o se da vuelta, puede aparecer más de una vez en la lista: revisa cada una.</li>
+            <li>Si no encontramos una cara, tócala en la imagen para cubrirla. También aparecerá en la lista.</li>
           </ul>
         </details>
         <details>
@@ -564,7 +555,7 @@
             <li>Aceptamos videos de hasta 1 minuto. Buscar los rostros tarda aprox. 1,5 segundos por cada segundo de video; te mostramos cuánto falta.</li>
             <li>Al servidor enviamos solo algunos cuadros, 4 por segundo, nunca el video completo. Entre esos cuadros, tu navegador sigue cada cara y ajusta la máscara a su tamaño.</li>
             <li>Para revisar con calma, pausa o avanza de a poco con ‹ › (o las flechas del teclado) y baja la velocidad a 0,5× o 0,25×.</li>
-            <li>Al tocar una cara la eliges en todo el video. Si tocas donde no hay una cara detectada, agregas una máscara fija para todo el video.</li>
+            <li>Lo que eliges en la lista vale para todo el video: la máscara sigue a esa cara. Si tocas donde no hay una cara detectada, agregas una máscara fija para todo el video.</li>
           </ul>
         </details>
         <details>
@@ -582,7 +573,7 @@
           <ul>
             <li>Tus fotos y videos no se guardan en ningún servidor: se revisan en memoria y se descartan.</li>
             <li>Los archivos procesados quedan solo en esta pestaña hasta que la cierres o empieces de nuevo.</li>
-            <li>Las fotos de las personas que eliges se usan solo para comparar caras y no se guardan.</li>
+            <li>Las fotos pequeñas de cada cara se crean en tu navegador y no salen de él.</li>
             <li>Más detalles en <a href="privacidad.html">Privacidad</a>.</li>
           </ul>
         </details>
@@ -618,18 +609,6 @@
 </footer>
 
 <!-- Review before downloading: each file as it will be downloaded -->
-<dialog class="confirm" id="coverConfirm" aria-labelledby="ccTitle" aria-describedby="ccText">
-  <div class="confirm-body">
-    <span class="tag">Antes de cambiar</span>
-    <h2 id="ccTitle"></h2>
-    <p id="ccText"></p>
-    <p class="note">Las máscaras que pusiste con un clic donde no había una cara detectada no cambian.</p>
-  </div>
-  <div class="confirm-actions">
-    <button type="button" class="btn ghost" id="ccCancel">Seguir como estoy</button>
-    <button type="button" class="btn" id="ccOk">Sí, cambiar</button>
-  </div>
-</dialog>
 <dialog class="review" id="review" aria-labelledby="reviewTitle">
   <div class="rv-head">
     <h2 id="reviewTitle">Revisión antes de descargar</h2>
