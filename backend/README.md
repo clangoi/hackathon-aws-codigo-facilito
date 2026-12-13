@@ -34,6 +34,8 @@ Los perfiles de `aws login` necesitan `boto3[crt]`, que ya está en `requirement
 | `ALLOWED_ORIGINS` | `*` | Orígenes permitidos por CORS, separados por coma. En producción, pon el dominio del frontend. |
 | `SIMILARITY_THRESHOLD` | `90` | Similitud mínima (0–100) para considerar que una cara es de una persona de referencia. |
 
+Si `SIMILARITY_THRESHOLD` o `DAILY_LIMIT` tienen un valor que no es un número, se usa el valor por defecto y se registra un aviso en los logs (la API no se cae al arrancar).
+
 ### Tests
 
 Usan un Rekognition simulado: no llaman a AWS ni necesitan credenciales.

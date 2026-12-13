@@ -10,6 +10,10 @@ from PIL import Image
 from app import main
 from app.faces import REKOGNITION_MAX_BYTES, prepare_image
 
+# The decompression-bomb test intentionally opens an oversized image; Pillow only warns at
+# that size (the code rejects it), so silence the expected warning to keep output clean.
+pytestmark = pytest.mark.filterwarnings("ignore:Image size")
+
 
 def jpeg(w=400, h=200, noise=False) -> bytes:
     im = Image.effect_noise((w, h), 120).convert("RGB") if noise else Image.new("RGB", (w, h), (200, 180, 160))
@@ -114,6 +118,46 @@ def test_rejects_non_image(client, monkeypatch):
     use(monkeypatch, FakeRekognition([]))
     r = client.post("/detect-faces", files={"file": ("a.txt", b"hola", "text/plain")})
     assert r.status_code == 400
+
+
+def test_rejects_empty_file(client, monkeypatch):
+    use(monkeypatch, FakeRekognition([]))
+    r = client.post("/detect-faces", files={"file": ("a.jpg", b"", "image/jpeg")})
+    assert r.status_code == 400
+
+
+def test_rejects_too_many_references(client, monkeypatch):
+    use(monkeypatch, FakeRekognition([]))
+    files = [("file", ("a.jpg", jpeg(), "image/jpeg"))] + [
+        ("references", (f"r{i}.jpg", jpeg(50, 50), "image/jpeg"))
+        for i in range(main.MAX_REFERENCES + 1)
+    ]
+    r = client.post("/detect-faces", files=files)
+    assert r.status_code == 400
+
+
+def test_rejects_single_file_over_upload_limit(client, monkeypatch):
+    use(monkeypatch, FakeRekognition([]))
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 10)  # tiny limit: no big fixture needed
+    r = client.post("/detect-faces", files={"file": ("a.jpg", jpeg(), "image/jpeg")})
+    assert r.status_code == 413
+
+
+def test_invalid_similarity_threshold_falls_back_to_default():
+    import importlib
+
+    import os as _os
+    old = _os.environ.get("SIMILARITY_THRESHOLD")
+    _os.environ["SIMILARITY_THRESHOLD"] = "no-es-numero"
+    m = importlib.reload(main)
+    try:
+        assert m.SIMILARITY_THRESHOLD == 90.0
+    finally:
+        if old is None:
+            _os.environ.pop("SIMILARITY_THRESHOLD", None)
+        else:
+            _os.environ["SIMILARITY_THRESHOLD"] = old
+        importlib.reload(main)
 
 
 def test_aws_error_is_502(client, monkeypatch):

@@ -21,19 +21,43 @@ from starlette.formparsers import MultiPartParser
 
 from .faces import InvalidImage, detect_faces
 
-# Keep uploads in memory instead of spilling them to a temporary file on disk:
-# the project promises that no image is ever stored.
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
-MultiPartParser.spool_max_size = MAX_UPLOAD_BYTES
+# Whole request: one photo plus up to 10 references. Checked before the body is read.
+MAX_REQUEST_BYTES = 40 * 1024 * 1024
+# Keep the whole accepted request in memory instead of spilling any part of it to a
+# temporary file on disk: the project promises that no image is ever stored, not even
+# transiently. Spooling at request size (not per-file size) also covers oversized
+# abusive bodies up to the 413 rejection.
+MultiPartParser.spool_max_size = MAX_REQUEST_BYTES
 
 MAX_REFERENCES = 10
 CREDENTIAL_ERRORS = {"ExpiredTokenException", "ExpiredToken", "UnrecognizedClientException", "InvalidSignatureException", "InvalidClientTokenId"}
-SIMILARITY_THRESHOLD = float(os.getenv("SIMILARITY_THRESHOLD", "90"))
 ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()]
 # Optional regex, e.g. every Amplify URL of the app: https://([a-z0-9-]+--)?resguardo\.amplify\.app
 ALLOWED_ORIGIN_REGEX = os.getenv("ALLOWED_ORIGIN_REGEX") or None
 
 log = logging.getLogger("resguardo")
+
+
+def _env_float(name: str, default: float, lo: float, hi: float) -> float:
+    """Read a float from the environment, clamped to [lo, hi]; bad values fall back."""
+    try:
+        value = float(os.getenv(name, default))
+    except ValueError:
+        log.warning("invalid %s value, using %s", name, default)
+        return default
+    return min(hi, max(lo, value))
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, default))
+    except ValueError:
+        log.warning("invalid %s value, using %s", name, default)
+        return default
+
+
+SIMILARITY_THRESHOLD = _env_float("SIMILARITY_THRESHOLD", 90.0, 0.0, 100.0)
 
 # Interactive docs (/docs, /redoc, /openapi.json) only when ENABLE_DOCS=1, never by default in production.
 _docs = os.getenv("ENABLE_DOCS") == "1"
@@ -43,8 +67,6 @@ app = FastAPI(
     openapi_url="/openapi.json" if _docs else None,
 )
 
-# Whole request: one photo plus up to 10 references. Checked before the body is read.
-MAX_REQUEST_BYTES = 40 * 1024 * 1024
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -102,7 +124,7 @@ def dynamodb():
 # ---------- Daily limit of Rekognition calls ----------
 # The URL is public, so a daily cap bounds what abuse can cost. Only a number per day is stored
 # (no IPs, no images); the day's item deletes itself after 2 days (DynamoDB TTL on "ttl").
-DAILY_LIMIT = int(os.getenv("DAILY_LIMIT", "20000"))
+DAILY_LIMIT = _env_int("DAILY_LIMIT", 20000)
 
 
 def spend_daily_budget(calls: int) -> bool:
