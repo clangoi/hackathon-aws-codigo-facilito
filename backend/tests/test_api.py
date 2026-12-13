@@ -152,3 +152,33 @@ def test_large_image_is_shrunk_for_rekognition_but_keeps_size():
     data, w, h = prepare_image(big)
     assert len(data) <= REKOGNITION_MAX_BYTES
     assert (w, h) == (3000, 2400)
+
+
+def test_lambda_handler_serves_health():
+    from app.lambda_handler import handler
+
+    event = {
+        "version": "2.0", "routeKey": "$default", "rawPath": "/health", "rawQueryString": "",
+        "headers": {"host": "x.lambda-url.us-east-2.on.aws"}, "isBase64Encoded": False,
+        "requestContext": {"http": {"method": "GET", "path": "/health", "protocol": "HTTP/1.1", "sourceIp": "1.2.3.4", "userAgent": "t"},
+                           "domainName": "x.lambda-url.us-east-2.on.aws", "requestId": "r", "stage": "$default"},
+    }
+    resp = handler(event, None)
+    assert resp["statusCode"] == 200 and '"ok":true' in resp["body"]
+
+
+def test_cors_origin_regex(monkeypatch):
+    import importlib
+
+    monkeypatch.setenv("ALLOWED_ORIGINS", "http://localhost:8765")
+    monkeypatch.setenv("ALLOWED_ORIGIN_REGEX", r"https://([a-z0-9-]+--)?resguardo\.amplify\.app")
+    m = importlib.reload(main)
+    try:
+        c = TestClient(m.app)
+        ok = c.options("/detect-faces", headers={"Origin": "https://preview-dsyk--resguardo.amplify.app", "Access-Control-Request-Method": "POST"})
+        bad = c.options("/detect-faces", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"})
+        assert ok.headers.get("access-control-allow-origin") == "https://preview-dsyk--resguardo.amplify.app"
+        assert "access-control-allow-origin" not in bad.headers
+    finally:
+        monkeypatch.delenv("ALLOWED_ORIGINS"); monkeypatch.delenv("ALLOWED_ORIGIN_REGEX")
+        importlib.reload(main)

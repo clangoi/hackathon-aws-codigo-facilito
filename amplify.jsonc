@@ -1,0 +1,8 @@
+// AWS Amplify Gen 3: hosts the static web page (frontend/).
+// The page needs no build step: deploy it with `aws amplifygen3 deploy --prebuilt`.
+{
+  "name": "resguardo",
+  "deploy": {
+    "output_directory": "frontend"
+  }
+}

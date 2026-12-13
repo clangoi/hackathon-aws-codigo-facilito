@@ -106,7 +106,27 @@ El frontend lo llama apenas el usuario sube fotos (varias a la vez, de 3 en 3), 
 
 **URL:** por defecto el frontend usa `http://localhost:8000`. Para cambiarla, define `window.RESGUARDO_API_URL` antes del script de `frontend/index.html`.
 
+## Despliegue en AWS Lambda
+
+El backend corre en AWS Lambda (Python 3.12) con una URL pública (Function URL), en `us-east-2`. Para desplegarlo o actualizarlo:
+
+```bash
+cd backend
+AWS_PROFILE=rekognition-dev AWS_REGION=us-east-2 ./deploy-lambda.sh
+```
+
+El script se puede ejecutar varias veces: crea lo que falta y actualiza el código. Crea:
+
+- **Rol IAM `resguardo-api-role`:** solo puede escribir logs y usar `rekognition:DetectFaces` y `rekognition:CompareFaces`.
+- **Función `resguardo-api`:** 1024 MB y 30 s. El código entra por `app/lambda_handler.py`, usa Mangum y los paquetes de `requirements-lambda.txt`.
+- **Function URL pública:** CORS lo maneja la app. Por defecto acepta `localhost:8765` y todas las URLs de `resguardo.amplify.app` (`ALLOWED_ORIGINS`, `ALLOWED_ORIGIN_REGEX`).
+
+URL actual: `https://yr7l5pqb4vxhxvfru23podzzke0zsgim.lambda-url.us-east-2.on.aws`. La página la usa cuando no se abre desde `localhost`.
+
+**Costo y abuso:** la URL no pide inicio de sesión, así que cualquiera que la conozca puede llamar a Rekognition con la cuenta del proyecto. Para limitar las llamadas simultáneas existe `MAX_CONCURRENCY=5 ./deploy-lambda.sh`, pero hoy **no se puede usar**: la cuenta tiene un tope de 10 ejecuciones simultáneas de Lambda en total, y AWS exige dejar 10 sin reservar (`InvalidParameterValueException`). Ese tope de cuenta ya limita la función a 10 llamadas a la vez. Para fijar 5, primero hay que pedir más concurrencia en Service Quotas (Lambda → Concurrent executions).
+
+**Límite de tamaño:** Lambda acepta peticiones de hasta 6 MB. Una foto JPEG de 2400 px más algunas referencias suele quedar bajo ese límite.
+
 ## Pendiente
 
 - Videos: `POST /videos`, `GET /videos/{job_id}` y `GET /videos/{job_id}/result`.
-- Despliegue en AWS (Lambda o App Runner).

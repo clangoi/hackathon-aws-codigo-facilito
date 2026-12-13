@@ -27,6 +27,8 @@ MAX_REFERENCES = 10
 CREDENTIAL_ERRORS = {"ExpiredTokenException", "ExpiredToken", "UnrecognizedClientException", "InvalidSignatureException", "InvalidClientTokenId"}
 SIMILARITY_THRESHOLD = float(os.getenv("SIMILARITY_THRESHOLD", "90"))
 ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()]
+# Optional regex, e.g. every Amplify URL of the app: https://([a-z0-9-]+--)?resguardo\.amplify\.app
+ALLOWED_ORIGIN_REGEX = os.getenv("ALLOWED_ORIGIN_REGEX") or None
 
 log = logging.getLogger("resguardo")
 
@@ -34,6 +36,7 @@ app = FastAPI(title="Resguardo API", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
+    allow_origin_regex=ALLOWED_ORIGIN_REGEX,
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )

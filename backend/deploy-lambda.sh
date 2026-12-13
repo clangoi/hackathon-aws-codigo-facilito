@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Deploys the backend to AWS Lambda with a public Function URL.
+# Safe to run again: it creates what is missing and updates the code and settings.
+#
+#   AWS_PROFILE=rekognition-dev AWS_REGION=us-east-2 ./deploy-lambda.sh
+#
+# What it creates (all in AWS_REGION):
+#   - IAM role "resguardo-api-role": CloudWatch logs + rekognition:DetectFaces/CompareFaces only.
+#   - Lambda function "resguardo-api" (Python 3.12), with no reserved concurrency by default.
+#   - A public Function URL (no sign-in), with CORS handled by the FastAPI app.
+set -euo pipefail
+
+FUNCTION="${FUNCTION:-resguardo-api}"
+ROLE="${ROLE:-resguardo-api-role}"
+REGION="${AWS_REGION:?Set AWS_REGION, e.g. us-east-2}"
+ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-http://localhost:8765,http://127.0.0.1:8765}"
+ALLOWED_ORIGIN_REGEX="${ALLOWED_ORIGIN_REGEX:-https://([a-z0-9-]+--)?resguardo\\.amplify\\.app}"
+MAX_CONCURRENCY="${MAX_CONCURRENCY:-}"   # optional cap on simultaneous requests (limits cost)
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+BUILD="$HERE/.build"
+ZIP="$HERE/.build/lambda.zip"
+aws_() { aws --region "$REGION" "$@"; }
+
+echo "→ Account: $(aws_ sts get-caller-identity --query Account --output text), region $REGION"
+
+# ---------- IAM role ----------
+if ! ROLE_ARN=$(aws_ iam get-role --role-name "$ROLE" --query Role.Arn --output text 2>/dev/null); then
+  echo "→ Creating IAM role $ROLE"
+  ROLE_ARN=$(aws_ iam create-role --role-name "$ROLE" \
+    --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}]}' \
+    --description "Resguardo API: logs and Rekognition face detection" --query Role.Arn --output text)
+  NEW_ROLE=1
+fi
+aws_ iam attach-role-policy --role-name "$ROLE" --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+aws_ iam put-role-policy --role-name "$ROLE" --policy-name rekognition-faces --policy-document \
+  '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["rekognition:DetectFaces","rekognition:CompareFaces"],"Resource":"*"}]}'
+
+# ---------- Package (Linux x86_64 wheels, Python 3.12) ----------
+echo "→ Building package"
+rm -rf "$BUILD" && mkdir -p "$BUILD/pkg"
+python3 -m pip install -q --target "$BUILD/pkg" --platform manylinux2014_x86_64 --implementation cp \
+  --python-version 3.12 --only-binary=:all: -r "$HERE/requirements-lambda.txt"
+cp -r "$HERE/app" "$BUILD/pkg/"
+find "$BUILD/pkg" -name '__pycache__' -type d -prune -exec rm -rf {} +
+(cd "$BUILD/pkg" && python3 -c "import shutil; shutil.make_archive('../lambda', 'zip', '.')")
+echo "  $(du -h "$ZIP" | cut -f1) zip"
+
+ENV_JSON=$(python3 -c "import json,sys; print(json.dumps({'Variables': {'ALLOWED_ORIGINS': sys.argv[1], 'ALLOWED_ORIGIN_REGEX': sys.argv[2]}}))" "$ALLOWED_ORIGINS" "$ALLOWED_ORIGIN_REGEX")
+
+# ---------- Function ----------
+if aws_ lambda get-function --function-name "$FUNCTION" >/dev/null 2>&1; then
+  echo "→ Updating function $FUNCTION"
+  aws_ lambda update-function-code --function-name "$FUNCTION" --zip-file "fileb://$ZIP" --output text --query FunctionArn >/dev/null
+  aws_ lambda wait function-updated-v2 --function-name "$FUNCTION"
+  aws_ lambda update-function-configuration --function-name "$FUNCTION" --environment "$ENV_JSON" \
+    --memory-size 1024 --timeout 30 --output text --query FunctionArn >/dev/null
+else
+  echo "→ Creating function $FUNCTION"
+  [ -n "${NEW_ROLE:-}" ] && sleep 10   # a new IAM role takes a few seconds to be usable by Lambda
+  for attempt in 1 2 3 4 5; do
+    if aws_ lambda create-function --function-name "$FUNCTION" --runtime python3.12 --architectures x86_64 \
+      --handler app.lambda_handler.handler --role "$ROLE_ARN" --zip-file "fileb://$ZIP" \
+      --memory-size 1024 --timeout 30 --environment "$ENV_JSON" --output text --query FunctionArn >/dev/null 2>"$BUILD/err"; then
+      break
+    fi
+    grep -q 'cannot be assumed' "$BUILD/err" && { echo "  role not ready yet, retrying ($attempt)"; sleep 6; continue; }
+    cat "$BUILD/err" >&2; exit 1
+  done
+fi
+aws_ lambda wait function-updated-v2 --function-name "$FUNCTION"
+
+if [ -n "$MAX_CONCURRENCY" ]; then
+  aws_ lambda put-function-concurrency --function-name "$FUNCTION" --reserved-concurrent-executions "$MAX_CONCURRENCY" >/dev/null
+fi
+
+# ---------- Public Function URL ----------
+if ! URL=$(aws_ lambda get-function-url-config --function-name "$FUNCTION" --query FunctionUrl --output text 2>/dev/null); then
+  echo "→ Creating Function URL"
+  URL=$(aws_ lambda create-function-url-config --function-name "$FUNCTION" --auth-type NONE --query FunctionUrl --output text)
+  aws_ lambda add-permission --function-name "$FUNCTION" --statement-id public-url \
+    --action lambda:InvokeFunctionUrl --principal '*' --function-url-auth-type NONE >/dev/null
+  # Newer accounts also require lambda:InvokeFunction for calls made through the URL.
+  aws_ lambda add-permission --function-name "$FUNCTION" --statement-id public-url-invoke \
+    --action lambda:InvokeFunction --principal '*' --invoked-via-function-url >/dev/null 2>&1 || true
+fi
+
+rm -rf "$BUILD/pkg"
+echo "✓ Backend URL: ${URL%/}"
+echo "  Health check: curl ${URL%/}/health"

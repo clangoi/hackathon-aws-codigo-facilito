@@ -607,7 +607,11 @@
      Sends a clean copy of each image (no masks, no EXIF/GPS: re-encoded from a canvas)
      to POST {API_URL}/detect-faces and expects { faces: [{ x, y, width, height }] } in the
      pixel coordinates of the image that was sent. The backend must not store the file. */
-  const API_URL = (window.RESGUARDO_API_URL || 'http://localhost:8000').replace(/\/$/, '');
+  // Local backend while developing on this computer; the AWS Lambda backend everywhere else.
+  // window.RESGUARDO_API_URL overrides both.
+  const LOCAL = location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname);
+  const API_URL = (window.RESGUARDO_API_URL
+    || (LOCAL ? 'http://localhost:8000' : 'https://yr7l5pqb4vxhxvfru23podzzke0zsgim.lambda-url.us-east-2.on.aws')).replace(/\/$/, '');
   const queue = []; let active = 0;
   function enqueueDetect(item) { item.status = 'queued'; item.token++; queue.push(item); pump(); refresh(); }
   function pump() {
