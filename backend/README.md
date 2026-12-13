@@ -1,14 +1,51 @@
 # Backend
 
-Pendiente. Se encargará de:
+API en Python ([FastAPI](https://fastapi.tiangolo.com/)) que detecta rostros con Amazon Rekognition.
 
-- Detectar rostros en fotos y videos.
-- Aplicar la máscara elegida (difuminado o sticker).
-- Devolver el archivo procesado.
+Requisito: no guardar ninguna imagen ni video. Las fotos se reciben en memoria (sin archivos temporales en disco), se envían a Rekognition y se descartan. No se usan colecciones de Rekognition, así que AWS tampoco guarda datos de las caras.
 
-Requisito: no guardar ninguna imagen ni video. Los archivos se procesan en memoria y se descartan al terminar.
+## Cómo correrlo en tu computadora
 
-## Endpoint que ya usa el frontend
+Necesitas Python 3.11 o superior y credenciales de AWS con permiso para `rekognition:DetectFaces` y `rekognition:CompareFaces` (por ejemplo, configuradas con `aws configure`).
+
+```bash
+cd backend
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/uvicorn app.main:app --reload --port 8000
+```
+
+Después abre `frontend/index.html`: la página ya llama a `http://localhost:8000`.
+
+### Variables de entorno
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `AWS_REGION` | `us-east-1` | Región de Rekognition. |
+| `AWS_PROFILE` | (el por defecto) | Perfil de `~/.aws` a usar. |
+| `ALLOWED_ORIGINS` | `*` | Orígenes permitidos por CORS, separados por coma. En producción, pon el dominio del frontend. |
+| `SIMILARITY_THRESHOLD` | `90` | Similitud mínima (0–100) para considerar que una cara es de una persona de referencia. |
+
+### Tests
+
+Usan un Rekognition simulado: no llaman a AWS ni necesitan credenciales.
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest
+```
+
+### Estructura
+
+- `app/main.py`: rutas HTTP, CORS, límites de tamaño y manejo de errores.
+- `app/faces.py`: llamadas a Rekognition y cálculo de qué caras quedan visibles.
+- `tests/test_api.py`: tests.
+
+## Endpoints
+
+### `GET /health`
+
+Responde `{ "ok": true }` si el servidor está arriba.
 
 ### `POST /detect-faces`
 
@@ -50,4 +87,18 @@ El frontend lo llama apenas el usuario sube fotos (varias a la vez, de 3 en 3), 
 
 **CORS:** debe aceptar peticiones desde el origen donde se sirva el frontend.
 
+**Errores:**
+
+| Código | Cuándo |
+|---|---|
+| 400 | Archivo vacío, que no es una imagen, o más de 10 referencias. |
+| 413 | Un archivo pesa más de 15 MB. |
+| 502 | Rekognition devolvió un error. |
+| 503 | Faltan credenciales de AWS, vencieron, o no tienen permiso para Rekognition. |
+
 **URL:** por defecto el frontend usa `http://localhost:8000`. Para cambiarla, define `window.RESGUARDO_API_URL` antes del script de `frontend/index.html`.
+
+## Pendiente
+
+- Videos: `POST /videos`, `GET /videos/{job_id}` y `GET /videos/{job_id}/result`.
+- Despliegue en AWS (Lambda o App Runner).

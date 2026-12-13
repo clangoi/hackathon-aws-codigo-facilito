@@ -1,0 +1,94 @@
+"""HTTP API for Resguardo.
+
+Run locally:  uvicorn app.main:app --reload --port 8000
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from functools import lru_cache
+
+import boto3
+from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
+from starlette.formparsers import MultiPartParser
+
+from .faces import InvalidImage, detect_faces
+
+# Keep uploads in memory instead of spilling them to a temporary file on disk:
+# the project promises that no image is ever stored.
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+MultiPartParser.spool_max_size = MAX_UPLOAD_BYTES
+
+MAX_REFERENCES = 10
+CREDENTIAL_ERRORS = {"ExpiredTokenException", "ExpiredToken", "UnrecognizedClientException", "InvalidSignatureException", "InvalidClientTokenId"}
+SIMILARITY_THRESHOLD = float(os.getenv("SIMILARITY_THRESHOLD", "90"))
+ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()]
+
+log = logging.getLogger("resguardo")
+
+app = FastAPI(title="Resguardo API", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
+
+
+@lru_cache
+def rekognition():
+    return boto3.client("rekognition", region_name=os.getenv("AWS_REGION", "us-east-1"))
+
+
+async def _read(upload: UploadFile, label: str) -> bytes:
+    data = await upload.read(MAX_UPLOAD_BYTES + 1)
+    await upload.close()
+    if not data:
+        raise HTTPException(400, f"{label} está vacía.")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, f"{label} pesa más de {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.")
+    return data
+
+
+@app.get("/health")
+def health():
+    return {"ok": True}
+
+
+@app.post("/detect-faces")
+async def detect_faces_endpoint(
+    file: UploadFile = File(...),
+    references: list[UploadFile] | None = File(None),
+):
+    references = references or []
+    if len(references) > MAX_REFERENCES:
+        raise HTTPException(400, f"Máximo {MAX_REFERENCES} fotos de referencia.")
+
+    image = await _read(file, "La foto")
+    refs = [await _read(r, f"La referencia {i + 1}") for i, r in enumerate(references)]
+
+    try:
+        # boto3 is blocking: run it in a worker thread so the server keeps serving other photos.
+        result = await run_in_threadpool(detect_faces, rekognition(), image, refs, SIMILARITY_THRESHOLD)
+    except InvalidImage:
+        raise HTTPException(400, "No pudimos leer la imagen.")
+    except NoCredentialsError:
+        log.error("AWS credentials not found")
+        raise HTTPException(503, "El servidor no tiene credenciales de AWS configuradas.")
+    except (ClientError, BotoCoreError) as exc:
+        # Log only the error code: never the image or its contents.
+        code = exc.response.get("Error", {}).get("Code") if isinstance(exc, ClientError) else type(exc).__name__
+        log.error("Rekognition error: %s", code)
+        if code in CREDENTIAL_ERRORS:
+            raise HTTPException(503, "Las credenciales de AWS del servidor vencieron o no son válidas.")
+        if code == "AccessDeniedException":
+            raise HTTPException(503, "Las credenciales de AWS no tienen permiso para usar Rekognition.")
+        raise HTTPException(502, "Falló la detección de rostros en AWS.")
+    finally:
+        del image, refs
+
+    return result.as_dict()

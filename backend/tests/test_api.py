@@ -1,0 +1,154 @@
+"""Tests with a fake Rekognition client: no AWS calls, no credentials needed."""
+
+import io
+
+import pytest
+from botocore.exceptions import ClientError
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from app import main
+from app.faces import REKOGNITION_MAX_BYTES, prepare_image
+
+
+def jpeg(w=400, h=200, noise=False) -> bytes:
+    im = Image.effect_noise((w, h), 120).convert("RGB") if noise else Image.new("RGB", (w, h), (200, 180, 160))
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=95)
+    return buf.getvalue()
+
+
+def box(left, top, width, height):
+    return {"Left": left, "Top": top, "Width": width, "Height": height}
+
+
+class FakeRekognition:
+    def __init__(self, faces, matches_by_ref=None, ref_without_face=()):
+        self.faces = faces
+        self.matches_by_ref = matches_by_ref or {}
+        self.ref_without_face = set(ref_without_face)
+        self.compare_calls = 0
+        self.refs_seen = []
+
+    def detect_faces(self, Image, Attributes):
+        return {"FaceDetails": [{"BoundingBox": b} for b in self.faces]}
+
+    def compare_faces(self, SourceImage, TargetImage, SimilarityThreshold):
+        self.compare_calls += 1
+        idx = self.refs_seen.index(SourceImage["Bytes"]) if SourceImage["Bytes"] in self.refs_seen else None
+        if idx is None:
+            self.refs_seen.append(SourceImage["Bytes"])
+            idx = len(self.refs_seen) - 1
+        if idx in self.ref_without_face:
+            raise ClientError({"Error": {"Code": "InvalidParameterException", "Message": "no face"}}, "CompareFaces")
+        return {"FaceMatches": [{"Similarity": s, "Face": {"BoundingBox": b}} for b, s in self.matches_by_ref.get(idx, [])]}
+
+
+@pytest.fixture
+def client():
+    return TestClient(main.app)
+
+
+def use(monkeypatch, fake):
+    monkeypatch.setattr(main, "rekognition", lambda: fake)
+
+
+def test_health(client):
+    assert client.get("/health").json() == {"ok": True}
+
+
+def test_detects_all_faces_in_pixels(client, monkeypatch):
+    use(monkeypatch, FakeRekognition([box(0.1, 0.2, 0.25, 0.5), box(0.6, 0.1, 0.2, 0.4)]))
+    r = client.post("/detect-faces", files={"file": ("a.jpg", jpeg(400, 200), "image/jpeg")})
+    assert r.status_code == 200
+    assert r.json() == {
+        "faces": [
+            {"x": 40, "y": 40, "width": 100, "height": 100, "match": False},
+            {"x": 240, "y": 20, "width": 80, "height": 80, "match": False},
+        ],
+        "references_without_face": [],
+    }
+
+
+def test_reference_marks_matching_face_visible(client, monkeypatch):
+    teacher = box(0.6, 0.1, 0.2, 0.4)
+    fake = FakeRekognition(
+        [box(0.1, 0.2, 0.25, 0.5), teacher],
+        # CompareFaces box is slightly different from DetectFaces: matched by overlap
+        matches_by_ref={0: [(box(0.61, 0.11, 0.19, 0.39), 98.76)]},
+    )
+    use(monkeypatch, fake)
+    r = client.post(
+        "/detect-faces",
+        files=[("file", ("a.jpg", jpeg(400, 200), "image/jpeg")), ("references", ("ref.jpg", jpeg(100, 100), "image/jpeg"))],
+    )
+    faces = r.json()["faces"]
+    assert [f["match"] for f in faces] == [False, True]
+    assert faces[1]["similarity"] == 98.8
+
+
+def test_several_references_and_one_without_face(client, monkeypatch):
+    fake = FakeRekognition(
+        [box(0.0, 0.0, 0.2, 0.4), box(0.4, 0.0, 0.2, 0.4), box(0.7, 0.0, 0.2, 0.4)],
+        matches_by_ref={0: [(box(0.0, 0.0, 0.2, 0.4), 95.0)], 2: [(box(0.7, 0.0, 0.2, 0.4), 93.0)]},
+        ref_without_face={1},
+    )
+    use(monkeypatch, fake)
+    files = [("file", ("a.jpg", jpeg(), "image/jpeg"))] + [
+        ("references", (f"r{i}.jpg", jpeg(50 + i, 50), "image/jpeg")) for i in range(3)
+    ]
+    body = client.post("/detect-faces", files=files).json()
+    assert [f["match"] for f in body["faces"]] == [True, False, True]
+    assert body["references_without_face"] == [1]
+
+
+def test_no_faces_skips_compare(client, monkeypatch):
+    fake = FakeRekognition([])
+    use(monkeypatch, fake)
+    files = [("file", ("a.jpg", jpeg(), "image/jpeg")), ("references", ("r.jpg", jpeg(60, 60), "image/jpeg"))]
+    assert client.post("/detect-faces", files=files).json() == {"faces": [], "references_without_face": []}
+    assert fake.compare_calls == 0
+
+
+def test_rejects_non_image(client, monkeypatch):
+    use(monkeypatch, FakeRekognition([]))
+    r = client.post("/detect-faces", files={"file": ("a.txt", b"hola", "text/plain")})
+    assert r.status_code == 400
+
+
+def test_aws_error_is_502(client, monkeypatch):
+    class Broken(FakeRekognition):
+        def detect_faces(self, **kw):
+            raise ClientError({"Error": {"Code": "InternalServerError"}}, "DetectFaces")
+
+    use(monkeypatch, Broken([]))
+    r = client.post("/detect-faces", files={"file": ("a.jpg", jpeg(), "image/jpeg")})
+    assert r.status_code == 502
+
+
+@pytest.mark.parametrize("code", ["ExpiredTokenException", "AccessDeniedException"])
+def test_credential_problems_are_503(client, monkeypatch, code):
+    class Broken(FakeRekognition):
+        def detect_faces(self, **kw):
+            raise ClientError({"Error": {"Code": code}}, "DetectFaces")
+
+    use(monkeypatch, Broken([]))
+    r = client.post("/detect-faces", files={"file": ("a.jpg", jpeg(), "image/jpeg")})
+    assert r.status_code == 503
+
+
+def test_cors_allows_browser(client, monkeypatch):
+    r = client.options(
+        "/detect-faces",
+        headers={"Origin": "http://localhost:8765", "Access-Control-Request-Method": "POST"},
+    )
+    assert r.status_code == 200
+    assert r.headers["access-control-allow-origin"] in ("*", "http://localhost:8765")
+
+
+def test_large_image_is_shrunk_for_rekognition_but_keeps_size():
+    big = jpeg(3000, 2400, noise=True)
+    assert len(big) > REKOGNITION_MAX_BYTES
+    data, w, h = prepare_image(big)
+    assert len(data) <= REKOGNITION_MAX_BYTES
+    assert (w, h) == (3000, 2400)
