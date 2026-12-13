@@ -97,8 +97,8 @@
   .case .lead{font-size:var(--type-subtitle);line-height:1.25;margin-bottom:36px}
 
   /* 6 · Arquitectura */
-  .arch{display:grid;grid-template-columns:1fr 90px 1.2fr 90px 1fr;align-items:center;flex:1}
-  .node{background:var(--white);color:var(--ink);border-radius:28px;padding:36px 34px;display:flex;flex-direction:column;gap:14px;min-height:300px;justify-content:center}
+  .arch{display:grid;grid-template-columns:.85fr 60px 1fr 60px 1.1fr 60px 1fr;align-items:center;flex:1}
+  .node{background:var(--white);color:var(--ink);border-radius:28px;padding:30px 28px;display:flex;flex-direction:column;gap:12px;min-height:250px;justify-content:center}
   .node .svc{font:600 var(--type-label)/1 var(--label);letter-spacing:.08em;text-transform:uppercase;color:var(--navy)}
   .node h3{font-size:42px;line-height:1.1}
   .node p{font-size:var(--type-label);color:var(--muted);line-height:1.4}
@@ -106,7 +106,7 @@
   .arrow::after{content:"";position:absolute;right:-6px;top:50%;transform:translateY(-50%);border-left:24px solid var(--yellow);border-top:16px solid transparent;border-bottom:16px solid transparent}
   .stack{display:flex;flex-direction:column;gap:24px}
   .stack .node{min-height:0;padding:28px 30px}
-  .under{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:48px}
+  .under{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin-top:48px}
   .under div{border-top:4px solid rgba(255,255,255,.35);padding-top:18px;font-size:var(--type-label);color:var(--soft-on-navy);line-height:1.4}
   .under b{display:block;color:var(--white);font:700 var(--type-small)/1.2 var(--body);margin-bottom:6px}
 
@@ -253,9 +253,15 @@
       </div>
       <div class="arrow" aria-hidden="true"></div>
       <div class="node">
+        <span class="svc">CloudFront + AWS WAF</span>
+        <h3>Frente de la API</h3>
+        <p>HTTPS global sin caché. Bloquea por IP sobre 2000 peticiones cada 5 minutos y agrega un encabezado secreto que solo él conoce.</p>
+      </div>
+      <div class="arrow" aria-hidden="true"></div>
+      <div class="node">
         <span class="svc">AWS Lambda · Python</span>
         <h3>API de detección</h3>
-        <p>FastAPI con una URL pública. Recibe una copia limpia de la foto, la procesa en memoria y la descarta.</p>
+        <p>FastAPI que solo acepta llamadas del frente. Recibe una copia limpia de la foto, la procesa en memoria y la descarta.</p>
       </div>
       <div class="arrow" aria-hidden="true"></div>
       <div class="stack">
@@ -265,6 +271,7 @@
     </div>
     <div class="under">
       <div><b>IAM mínimo</b>El rol de Lambda solo puede analizar caras con Rekognition y llevar el tope diario.</div>
+      <div><b>URL directa cerrada</b>Sin el encabezado secreto del frente, la URL de Lambda responde 403.</div>
       <div><b>CloudWatch</b>Registros de errores por 14 días, sin imágenes.</div>
       <div><b>Sin S3</b>Ningún archivo se sube a un bucket ni queda en disco.</div>
     </div>
@@ -289,10 +296,11 @@
     <table>
       <thead><tr><th>Riesgo</th><th>Cómo lo cubrimos</th></tr></thead>
       <tbody>
-        <tr><td>Abuso de la API pública</td><td>Tope diario de llamadas a Rekognition, sin guardar IPs.</td></tr>
-        <tr><td>Imágenes "bomba"</td><td>Límite de 50 megapíxeles y 40 MB por petición.</td></tr>
+        <tr><td>Abuso de la API pública</td><td>Tres barreras: WAF por IP (2000 cada 5 min), tope diario de 2000 llamadas a Rekognition y URL directa cerrada.</td></tr>
+        <tr><td>Imágenes "bomba"</td><td>Máximo 50 megapíxeles, 15 MB por archivo y 40 MB por petición, contando los bytes reales.</td></tr>
         <tr><td>Código inyectado en la página</td><td>Content Security Policy: solo código propio, Google Fonts y la API.</td></tr>
-        <tr><td>Otros sitios usando la API</td><td>CORS limitado a la página de Amplify.</td></tr>
+        <tr><td>Otros sitios usando la API</td><td>CORS limitado a la página de Amplify y al encabezado Content-Type.</td></tr>
+        <tr><td>Respuestas guardadas o incrustadas</td><td>Cabeceras no-store, nosniff, no-referrer, DENY y Strict-Transport-Security.</td></tr>
         <tr><td>Caras que la detección no ve</td><td>Revisión obligatoria con vista previa antes de descargar.</td></tr>
       </tbody>
     </table>
@@ -313,7 +321,7 @@
     <span class="label">09 · Lo que sigue</span>
     <h2>Próximos pasos</h2>
     <div class="next">
-      <div class="card"><span class="when">Ahora</span><h3>Más control de uso</h3><p>Más cuota de Lambda para fijar un máximo de llamadas a la vez y frenar abusos.</p></div>
+      <div class="card"><span class="when">Ahora</span><h3>Límite de llamadas a la vez</h3><p>Pedir más cuota de Lambda para fijar un máximo de llamadas simultáneas, además del WAF y del tope diario.</p></div>
       <div class="card"><span class="when">Ahora</span><h3>Versión de producción</h3><p>Dirección definitiva y más capacidad de Lambda para atender colegios completos.</p></div>
       <div class="card"><span class="when">Después</span><h3>Pilotos con colegios</h3><p>Probar con cursos reales y medir cuántas fotos se protegen antes de publicarse.</p></div>
       <div class="card"><span class="when">Después</span><h3>Más idiomas</h3><p>Portugués, y pruebas con personas que usan lector de pantalla.</p></div>
@@ -334,9 +342,9 @@
   "Resguardo encuentra las caras y las cubre en segundos. Tres tipos de máscara. Funciona en el celular, en español e inglés, y se puede usar solo con teclado o con lector de pantalla. No guarda nada.",
   "Cinco pasos: subir, detectar con Rekognition, cubrir, revisar el resultado final y compartir.",
   "Caso típico: la profesora quiere salir en el video y sus estudiantes no. Cada cara aparece una vez en la lista, todas cubiertas. Con un doble clic en la suya, queda visible en todo el video. Con un cuadrado se eligen varias a la vez.",
-  "La página está en Amplify. La API es FastAPI en Lambda, que llama a DetectFaces de Rekognition. El seguimiento de las caras en el video se hace en el navegador. DynamoDB guarda solo un número por día, para poner un tope de uso y evitar abusos.",
+  "La página está en Amplify y llama a la API por CloudFront con WAF, que bloquea ráfagas por IP. Detrás, FastAPI en Lambda solo acepta ese frente gracias a un encabezado secreto, y llama a DetectFaces de Rekognition. El seguimiento de las caras en el video se hace en el navegador. DynamoDB guarda solo un número por día: el tope diario de 2000 llamadas.",
   "Nuestro compromiso: nada se guarda, el video no se sube, no hay huellas faciales ni cuentas. Y activamos la exclusión de datos de IA de AWS: Amazon tampoco usa las fotos.",
-  "Cubrimos los riesgos principales: abuso, archivos maliciosos, inyección de código y errores de detección.",
+  "Cubrimos los riesgos principales: abuso en tres barreras, archivos maliciosos, inyección de código, respuestas en caché y errores de detección.",
   "Demo en vivo.",
   "Lo inmediato: más control de uso y pasar a producción. Después, pilotos con colegios.",
   "Gracias."
