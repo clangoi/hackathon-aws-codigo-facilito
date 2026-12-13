@@ -34,15 +34,28 @@ BUILD="$HERE/.build"
 mkdir -p "$BUILD"
 SECRET_FILE="$BUILD/cf-secret"
 
-# ---------- Shared origin secret (stable across deploys) ----------
+# ---------- Shared origin secret: durable copy in SSM, local file only as cache ----------
+SSM_NAME="/resguardo/cf-origin-secret"
+get_ssm() { aws "${PROFILE_ARGS[@]}" --region "$REGION" ssm get-parameter --name "$SSM_NAME" --with-decryption --query Parameter.Value --output text 2>/dev/null || true; }
+put_ssm() { aws "${PROFILE_ARGS[@]}" --region "$REGION" ssm put-parameter --name "$SSM_NAME" --type SecureString --value "$1" --overwrite >/dev/null; }
+
+SECRET=""
 if [ -n "${CF_SECRET:-}" ]; then
   SECRET="$CF_SECRET"
-elif [ -s "$SECRET_FILE" ]; then
-  SECRET=$(cat "$SECRET_FILE")
-else
+fi
+if [ -z "$SECRET" ]; then SECRET=$(get_ssm); [ "$SECRET" == "None" ] && SECRET=""; fi
+if [ -z "$SECRET" ] && [ -s "$SECRET_FILE" ]; then SECRET=$(cat "$SECRET_FILE"); fi
+if [ -z "$SECRET" ]; then
   SECRET=$(python3 -c 'import secrets; print(secrets.token_hex(24))')
-  printf '%s' "$SECRET" > "$SECRET_FILE"
-  chmod 600 "$SECRET_FILE"
+fi
+printf '%s' "$SECRET" > "$SECRET_FILE"
+chmod 600 "$SECRET_FILE"
+if [ "$(get_ssm)" != "$SECRET" ]; then
+  if put_ssm "$SECRET"; then
+    echo "→ Secret saved in SSM parameter $SSM_NAME"
+  else
+    echo "⚠ Could not write SSM $SSM_NAME (permissions?): the local file remains the only durable copy" >&2
+  fi
 fi
 
 echo "→ Account: $(awsr sts get-caller-identity --query Account --output text)"

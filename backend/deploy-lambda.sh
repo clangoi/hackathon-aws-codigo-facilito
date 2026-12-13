@@ -63,9 +63,21 @@ find "$BUILD/pkg" -name '__pycache__' -type d -prune -exec rm -rf {} +
 (cd "$BUILD/pkg" && python3 -c "import shutil; shutil.make_archive('../lambda', 'zip', '.')")
 echo "  $(du -h "$ZIP" | cut -f1) zip"
 
-# CF_SECRET travels with the CloudFront front (deploy-cloudfront-waf.sh stores it in .build/cf-secret).
+# CF_SECRET travels with the CloudFront front. Durable copy: SSM parameter
+# /resguardo/cf-origin-secret (deploy-cloudfront-waf.sh keeps it current).
+# Order: env, SSM, local cache, then whatever the function already carries, so a
+# teammate without the secret never strips the lock from the running Lambda.
+SSM_NAME="/resguardo/cf-origin-secret"
 CF_SECRET_VALUE="${CF_SECRET:-}"
+if [ -z "$CF_SECRET_VALUE" ]; then
+  CF_SECRET_VALUE=$(aws --region "$REGION" ssm get-parameter --name "$SSM_NAME" --with-decryption --query Parameter.Value --output text 2>/dev/null || true)
+  [ "$CF_SECRET_VALUE" == "None" ] && CF_SECRET_VALUE=""
+fi
 if [ -z "$CF_SECRET_VALUE" ] && [ -s "$HERE/.build/cf-secret" ]; then CF_SECRET_VALUE=$(cat "$HERE/.build/cf-secret"); fi
+if [ -z "$CF_SECRET_VALUE" ]; then
+  CF_SECRET_VALUE=$(aws --region "$REGION" lambda get-function-configuration --function-name "$FUNCTION" --query Environment.Variables.CF_SECRET --output text 2>/dev/null || true)
+  [ "$CF_SECRET_VALUE" == "None" ] && CF_SECRET_VALUE=""
+fi
 ENV_JSON=$(python3 - "$ALLOWED_ORIGINS" "$ALLOWED_ORIGIN_REGEX" "$STATS_TABLE" "$DAILY_LIMIT" "$CF_SECRET_VALUE" <<'PY'
 import json
 import sys

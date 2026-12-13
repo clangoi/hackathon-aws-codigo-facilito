@@ -239,7 +239,7 @@ AWS_PROFILE=rekognition-dev AWS_REGION=us-east-2 ./deploy-lambda.sh
 AWS_PROFILE=rekognition-dev AWS_REGION=us-east-2 ./deploy-cloudfront-waf.sh
 ```
 
-El frente agrega un costo mensual pequeño (ACL de WAF $5 + una regla $1 + tráfico de CloudFront). El secreto compartido queda en `backend/.build/cf-secret`, fuera de git.
+El frente agrega un costo mensual pequeño (ACL de WAF $5 + una regla $1 + tráfico de CloudFront). El secreto compartido se guarda de forma durable en el parámetro SSM `/resguardo/cf-origin-secret` (SecureString); `backend/.build/cf-secret` es solo una copia local y ambos scripts la recuperan desde SSM si se pierde.
 
 **Frontend** (desde la raíz del repo, con AWS CLI 2.43 o superior):
 

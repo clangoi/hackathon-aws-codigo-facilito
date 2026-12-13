@@ -41,7 +41,7 @@ Los perfiles de `aws login` necesitan `boto3[crt]`, que ya está en `requirement
 | `ALLOWED_ORIGINS` | `http://localhost:8765`, `http://127.0.0.1:8765` | Orígenes permitidos por CORS, separados por coma. En producción, pon el dominio del frontend. Un `*` explícito funciona, pero se registra un aviso: cualquier página web podría llamar a la API. |
 | `SIMILARITY_THRESHOLD` | `90` | Similitud mínima (0–100) para considerar que una cara es de una persona de referencia. |
 | `DAILY_LIMIT` | `2000` | Máximo de llamadas a Rekognition por día. Al pasarse, responde 429 hasta el día siguiente. |
-| `CF_SECRET` | (vacío: sin candado) | Secreto compartido con CloudFront. Con él, solo sirven las peticiones con el encabezado `x-resguardo-origin` correcto; lo configura `deploy-cloudfront-waf.sh`. |
+| `CF_SECRET` | (vacío: sin candado) | Secreto compartido con CloudFront. Copia durable en SSM (`/resguardo/cf-origin-secret`) y valor espejo en la Lambda; `backend/.build/cf-secret` es solo caché local. Con él, solo sirven las peticiones con el encabezado `x-resguardo-origin` correcto; lo configura `deploy-cloudfront-waf.sh`. |
 | `STATS_TABLE` | (vacío: sin tope) | Tabla de DynamoDB con el contador diario. En Lambda la define el despliegue (`resguardo-stats`). |
 
 Si `SIMILARITY_THRESHOLD` o `DAILY_LIMIT` tienen un valor que no es un número, se usa el valor por defecto y se registra un aviso en los logs (la API no se cae al arrancar).
@@ -142,7 +142,7 @@ cd backend
 AWS_PROFILE=rekognition-dev ./deploy-cloudfront-waf.sh
 ```
 
-El secreto queda en `backend/.build/cf-secret` (fuera de git) y también viaja como `CF_SECRET` a la Lambda. Costo pequeño: web ACL ($5/mes) + una regla ($1/mes) + tráfico de CloudFront.
+El secreto vive de forma durable en el parámetro SSM `/resguardo/cf-origin-secret` (SecureString) y como `CF_SECRET` en la Lambda; `backend/.build/cf-secret` es solo una copia local. Si se pierde la copia local, ambos scripts la recuperan desde SSM. Si el parámetro desapareciera, `deploy-cloudfront-waf.sh` genera uno nuevo y lo deja consistente en SSM, Lambda y CloudFront. Costo pequeño: web ACL ($5/mes) + una regla ($1/mes) + tráfico de CloudFront.
 
 **Costo y abuso:** la URL pública no pide inicio de sesión, pero hoy un atacante pasa por tres barreras antes de gastar Rekognition: el WAF bloquea por IP sobre 2000 peticiones cada 5 minutos, la URL directa de Lambda está cerrada (403 sin el encabezado secreto) y el tope diario de llamadas a Rekognition es 2000. Para limitar las llamadas simultáneas existe `MAX_CONCURRENCY=5 ./deploy-lambda.sh`, pero hoy **no se puede usar**: la cuenta tiene un tope de 10 ejecuciones simultáneas de Lambda en total, y AWS exige dejar 10 sin reservar (`InvalidParameterValueException`). Para fijar 5, primero hay que pedir más concurrencia en Service Quotas (Lambda → Concurrent executions).
 
