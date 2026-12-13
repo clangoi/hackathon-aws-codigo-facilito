@@ -5,6 +5,7 @@ Run locally:  uvicorn app.main:app --reload --port 8000
 
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import os
@@ -68,7 +69,17 @@ SIMILARITY_THRESHOLD = _env_float("SIMILARITY_THRESHOLD", 90.0, 0.0, 100.0)
 # Shared secret between CloudFront and the API: when set, only requests carrying the
 # matching x-resguardo-origin header are served. CloudFront adds the header at the origin;
 # anyone hitting the Lambda URL (or the Function URL) directly is refused with 403.
+# Several comma-separated values are accepted, so a rotation can keep the old secret
+# valid until CloudFront has deployed the new one (deploy-cloudfront-waf.sh does this).
 CF_SECRET = os.getenv("CF_SECRET")
+
+
+def _origin_secret_ok(received: str | None, configured: str) -> bool:
+    """Constant-time check of the header against every configured secret."""
+    got = (received or "").encode()
+    valid = [s.strip().encode() for s in configured.split(",") if s.strip()]
+    # Compare against all of them (no early exit) so timing does not reveal which matched.
+    return any([hmac.compare_digest(got, s) for s in valid])
 
 # Interactive docs (/docs, /redoc, /openapi.json) only when ENABLE_DOCS=1, never by default in production.
 _docs = os.getenv("ENABLE_DOCS") == "1"
@@ -140,10 +151,10 @@ class OriginSecretMiddleware:
             await self.app(scope, receive, send)
             return
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
-        if headers.get("x-resguardo-origin") != secret:
+        if not _origin_secret_ok(headers.get("x-resguardo-origin"), secret):
             body = json.dumps({"detail": "Origen no autorizado."}).encode()
-            out = [(b"content-type", b"application/json")]
-            out += [(k.lower().encode(), v.encode()) for k, v in SECURITY_HEADERS.items()]
+            # SECURITY_HEADERS are added by SecurityHeadersMiddleware, which wraps this one.
+            out = [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]
             await send({"type": "http.response.start", "status": 403, "headers": out})
             await send({"type": "http.response.body", "body": body})
             return

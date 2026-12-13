@@ -41,7 +41,7 @@ Los perfiles de `aws login` necesitan `boto3[crt]`, que ya está en `requirement
 | `ALLOWED_ORIGINS` | `http://localhost:8765`, `http://127.0.0.1:8765` | Orígenes permitidos por CORS, separados por coma. En producción, pon el dominio del frontend. Un `*` explícito funciona, pero se registra un aviso: cualquier página web podría llamar a la API. |
 | `SIMILARITY_THRESHOLD` | `90` | Similitud mínima (0–100) para considerar que una cara es de una persona de referencia. |
 | `DAILY_LIMIT` | `2000` | Máximo de llamadas a Rekognition por día. Al pasarse, responde 429 hasta el día siguiente. |
-| `CF_SECRET` | (vacío: sin candado) | Secreto compartido con CloudFront. Copia durable en SSM (`/resguardo/cf-origin-secret`) y valor espejo en la Lambda; `backend/.build/cf-secret` es solo caché local. Con él, solo sirven las peticiones con el encabezado `x-resguardo-origin` correcto; lo configura `deploy-cloudfront-waf.sh`. |
+| `CF_SECRET` | (vacío: sin candado) | Secreto compartido con CloudFront. Copia durable en SSM (`/resguardo/cf-origin-secret`) y valor espejo en la Lambda; `backend/.build/cf-secret` es solo caché local. Con él, solo sirven las peticiones con el encabezado `x-resguardo-origin` correcto; lo configura `deploy-cloudfront-waf.sh`. Acepta varios valores separados por coma: al rotar, el script deja `nuevo,viejo` hasta que CloudFront termina de desplegar y luego solo el nuevo, sin cortes. |
 | `STATS_TABLE` | (vacío: sin tope) | Tabla de DynamoDB con el contador diario. En Lambda la define el despliegue (`resguardo-stats`). |
 
 Si `SIMILARITY_THRESHOLD` o `DAILY_LIMIT` tienen un valor que no es un número, se usa el valor por defecto y se registra un aviso en los logs (la API no se cae al arrancar).

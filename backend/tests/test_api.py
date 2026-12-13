@@ -277,6 +277,14 @@ def test_origin_secret_locks_direct_calls(client, monkeypatch):
         assert no.status_code == 403
         bad = client.get("/health", headers={"x-resguardo-origin": "otro"})
         assert bad.status_code == 403
+        # The 403 carries each security header exactly once.
+        names = [k.lower() for k, _ in bad.headers.multi_items()]
+        for h in main.SECURITY_HEADERS:
+            assert names.count(h.lower()) == 1, h
+        # Rotation: "new,old" accepts both, nothing else.
+        m.CF_SECRET = "nuevo,viejo"
+        for value, code in (("nuevo", 200), ("viejo", 200), ("nuevo,viejo", 403), ("", 403)):
+            assert client.get("/health", headers={"x-resguardo-origin": value}).status_code == code, value
         m.CF_SECRET = None
         plain = client.get("/health")
         assert plain.status_code == 200

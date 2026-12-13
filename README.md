@@ -84,7 +84,7 @@ flowchart LR
 flowchart LR
     U([Navegador / teléfono]) -->|HTTPS| AMP[AWS Amplify<br/>Hosting de la página]
     U -->|HTTPS| CF[CloudFront + AWS WAF<br/>frente de la API]
-    CF -->|"POST /detect-faces<br/>con encabezado secreto"| URL[Lambda Function URL<br/>(solo acepta CloudFront)]
+    CF -->|"POST /detect-faces<br/>con encabezado secreto"| URL["Lambda Function URL<br/>(solo acepta CloudFront)"]
     URL --> L[AWS Lambda<br/>Python 3.12 · FastAPI + Mangum]
     L -->|DetectFaces| REK[Amazon Rekognition]
     L -->|contador diario| DDB[(Amazon DynamoDB<br/>resguardo-stats)]

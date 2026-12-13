@@ -1,4 +1,4 @@
-fastapi>=0.115
+fastapi>=0.168  # max_body_size (413 by real bytes) needs it; older versions ignore it silently
 uvicorn[standard]>=0.30
 python-multipart>=0.0.9
 boto3[crt]>=1.35

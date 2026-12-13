@@ -65,9 +65,12 @@ ORIGIN_HOST=$(printf '%s\n' "$FN_URL" | sed -e 's#^https://##' -e 's#/$##')
 echo "→ Origin (Function URL): $ORIGIN_HOST"
 
 # ---------- Lambda: set CF_SECRET, keeping the rest of its environment ----------
-awsr lambda get-function-configuration --function-name "$FUNCTION" \
-  --query Environment.Variables --output json > "$BUILD/lambda-env.json" 2>/dev/null || echo '{}' > "$BUILD/lambda-env.json"
-python3 - "$BUILD/lambda-env.json" "$SECRET" "$BUILD/lambda-env-out.json" <<'PY'
+# Rotation without downtime: while CloudFront still sends the old secret, the Lambda
+# accepts both ("new,old"); once the distribution is deployed, only the new one.
+set_lambda_secret() {
+  awsr lambda get-function-configuration --function-name "$FUNCTION" \
+    --query Environment.Variables --output json > "$BUILD/lambda-env.json" 2>/dev/null || echo '{}' > "$BUILD/lambda-env.json"
+  python3 - "$BUILD/lambda-env.json" "$1" "$BUILD/lambda-env-out.json" <<'PY2'
 import json
 import sys
 
@@ -76,11 +79,21 @@ with open(sys.argv[1]) as f:
 variables["CF_SECRET"] = sys.argv[2]
 with open(sys.argv[3], "w") as f:
     json.dump({"Variables": variables}, f)
-PY
-awsr lambda update-function-configuration --function-name "$FUNCTION" \
-  --environment "file://$BUILD/lambda-env-out.json" >/dev/null
-awsr lambda wait function-updated-v2 --function-name "$FUNCTION"
-echo "→ CF_SECRET set on $FUNCTION"
+PY2
+  awsr lambda update-function-configuration --function-name "$FUNCTION" \
+    --environment "file://$BUILD/lambda-env-out.json" >/dev/null
+  awsr lambda wait function-updated-v2 --function-name "$FUNCTION"
+}
+OLD_SECRET=$(awsr lambda get-function-configuration --function-name "$FUNCTION" --query Environment.Variables.CF_SECRET --output text 2>/dev/null || true)
+[ "$OLD_SECRET" == "None" ] && OLD_SECRET=""
+OLD_SECRET="${OLD_SECRET%%,*}"   # an interrupted rotation leaves "new,old": keep the first
+if [ -n "$OLD_SECRET" ] && [ "$OLD_SECRET" != "$SECRET" ]; then
+  set_lambda_secret "$SECRET,$OLD_SECRET"
+  echo "→ CF_SECRET rotating on $FUNCTION: new and old accepted until CloudFront deploys"
+else
+  set_lambda_secret "$SECRET"
+  echo "→ CF_SECRET set on $FUNCTION"
+fi
 
 # ---------- Web ACL (CloudFront scope lives in us-east-1) ----------
 ACL_ARN=$(awsg wafv2 list-web-acls --scope CLOUDFRONT --query "WebACLs[?Name=='$ACL_NAME'].ARN | [0]" --output text)
@@ -175,6 +188,10 @@ echo "→ WAF + origin secret attached to $DOMAIN (distribution updating)"
 
 echo "→ Waiting for the distribution to deploy (a few minutes)…"
 awsg cloudfront wait distribution-deployed --id "$DIST_ID"
+if [ -n "$OLD_SECRET" ] && [ "$OLD_SECRET" != "$SECRET" ]; then
+  set_lambda_secret "$SECRET"
+  echo "→ Rotation finished: the old secret no longer opens the API"
+fi
 
 # ---------- Verify: CloudFront serves, the direct URL does not ----------
 CODE=$(curl -sS -m 30 -o /dev/null -w '%{http_code}' "$CF_URL/health" || true)
