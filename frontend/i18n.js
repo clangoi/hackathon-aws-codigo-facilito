@@ -142,8 +142,8 @@
       'We send the server only some frames, 4 per second, never the whole video. Between those frames, your browser follows each face and fits the mask to its size.',
     'Para revisar con calma, pausa o avanza de a poco con ‹ › (o las flechas del teclado) y baja la velocidad a 0,5× o 0,25×.':
       'To check calmly, pause or step through with ‹ › (or the arrow keys) and lower the speed to 0.5× or 0.25×.',
-    'Lo que eliges en la lista vale para todo el video: la máscara sigue a esa cara. Si tocas donde no hay una cara detectada, agregas una máscara fija para todo el video.':
-      'What you choose in the list applies to the whole video: the mask follows that face. If you tap where no face was detected, you add a fixed mask for the whole video.',
+    'Lo que eliges en la lista vale para todo el video: la máscara sigue a esa cara. Si arrastras una máscara, corriges su posición en ese momento y el cambio se suaviza en los 10 cuadros anteriores y posteriores. Si tocas donde no hay una cara detectada, agregas una máscara fija para todo el video.':
+      'What you choose in the list applies to the whole video: the mask follows that face. Dragging a mask corrects its position at that moment, and the change is smoothed over the previous and next 10 frames. If you tap where no face was detected, you add a fixed mask for the whole video.',
     'Revisar, procesar y descargar': 'Review, process and download',
     'Antes de procesar, revisa los archivos que tienen algo que mirar: caras dudosas, caras visibles o videos que hay que ver completos.':
       'Before processing, check the files that need a look: uncertain faces, visible faces or videos you need to watch in full.',
@@ -293,8 +293,8 @@
       'We found {n} face in the video. Play the video, or step through with ‹ ›, to check that the masks follow each face.',
     'Encontramos {n} rostros en el video. Reproduce el video, o avanza de a poco con ‹ ›, para revisar que las máscaras sigan cada cara.':
       'We found {n} faces in the video. Play the video, or step through with ‹ ›, to check that the masks follow each face.',
-    'Arrastra una máscara para moverla; en videos, el ajuste se aplica a toda su pista y se incluye al exportar.':
-      'Drag a mask to move it; in videos, the adjustment applies to its entire track and is included in the export.',
+    'Arrastra una máscara para corregir su posición en ese momento; el cambio se suaviza en los {n} cuadros anteriores y posteriores (30 fps).':
+      'Drag a mask to correct its position at that moment; the change is smoothed over the previous and next {n} frames (30 fps).',
     ' No pudimos analizar {f} de {n} momentos del video: revísalo con atención antes de descargar.': " We couldn't analyze {f} of {n} moments of the video: check it carefully before downloading.",
     'Hoy se alcanzó el límite de detecciones automáticas del servicio. Puedes agregar máscaras fijas con un clic sobre cada rostro, o volver mañana.':
       "Today's limit of automatic detections was reached. You can add fixed masks with a click on each face, or come back tomorrow.",

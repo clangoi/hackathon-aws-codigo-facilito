@@ -166,11 +166,15 @@
     if (it.kind !== 'video') {
       const key = `${Math.round(h.x)},${Math.round(h.y)},${Math.round(h.r)}`;
       if (h.thumbKey !== key) { h.thumbUrl = cutThumb(it.img, it.w, it.h, h.x, h.y, h.r); h.thumbKey = key; }
-    } else if (!h.thumbUrl && h.static && ev.dataset.id === String(it.id) && ev.readyState >= 2) {
-      // A fixed mask added by hand: its picture comes from the frame on screen
+    } else if (!h.thumbUrl && ev.dataset.id === String(it.id) && ev.readyState >= 2) {
       const c = document.createElement('canvas'); c.width = it.w; c.height = it.h;
       c.getContext('2d').drawImage(ev, 0, 0, it.w, it.h);
-      const k = h.keys[0]; h.thumbUrl = cutThumb(c, it.w, it.h, k.x + h.dx, k.y + h.dy, k.r * h.scale); h.thumbT = ev.currentTime;
+      const t = ev.currentTime, k = h.static ? h.keys[0] : Tracks.at(h.keys, t, it.step || MIN_STEP);
+      if (k) {
+        const adjustment = Tracks.offsetAt(h.adjustments, t);
+        h.thumbUrl = cutThumb(c, it.w, it.h, k.x + h.dx + adjustment.x, k.y + h.dy + adjustment.y, k.r * h.scale);
+        h.thumbT = t;
+      }
     }
     return h.thumbUrl || '';
   }
@@ -206,7 +210,11 @@
   function placeOf(it, h) {
     let x, y;
     if (it.kind !== 'video') { x = h.x; y = h.y; }
-    else { const k = h.static ? h.keys[0] : h.keys.reduce((a, b) => (b.r > a.r ? b : a)); x = k.x + h.dx; y = k.y + h.dy; }
+    else {
+      const k = h.static ? h.keys[0] : h.keys.reduce((a, b) => (b.r > a.r ? b : a));
+      const adjustment = Tracks.offsetAt(h.adjustments, h.static ? (h.thumbT == null ? nowOf(it) : h.thumbT) : k.t);
+      x = k.x + h.dx + adjustment.x; y = k.y + h.dy + adjustment.y;
+    }
     const col = Math.min(2, Math.max(0, Math.floor(x / it.w * 3))), row = Math.min(2, Math.max(0, Math.floor(y / it.h * 3)));
     return T(PLACES[row][col]);
   }
@@ -446,7 +454,7 @@
     item.warn = failed > 0;
     return (!auto.length ? T(TT('No encontramos rostros en el video. Puedes agregar una máscara fija con un clic.', 'No encontramos rostros en el video. Puedes agregar una máscara fija tocando la imagen.'))
       : P(auto.length, 'Encontramos {n} rostro en el video. Reproduce el video, o avanza de a poco con ‹ ›, para revisar que las máscaras sigan cada cara.', 'Encontramos {n} rostros en el video. Reproduce el video, o avanza de a poco con ‹ ›, para revisar que las máscaras sigan cada cara.'))
-      + ' ' + T('Arrastra una máscara para moverla; en videos, el ajuste se aplica a toda su pista y se incluye al exportar.')
+      + ' ' + T('Arrastra una máscara para corregir su posición en ese momento; el cambio se suaviza en los {n} cuadros anteriores y posteriores (30 fps).', { n: Tracks.EDIT_FRAMES })
       + (failed ? T(' No pudimos analizar {f} de {n} momentos del video: revísalo con atención antes de descargar.', { f: failed, n }) : '');
   }
   const errorNote = (e, video) => e && e.daily
@@ -620,7 +628,7 @@
       item.tracks = item.tracks.filter(t => !t.auto).concat(Tracks.build(res.frames).map(tr => {
         const h = { auto: true, keys: tr.keys, keep: false, dx: 0, dy: 0, scale: 1 };
         const old = manual.find(o => tr.keys.filter(k => { const p = Tracks.at(o.keys, k.t, step); return p && Math.hypot(p.x - k.x, p.y - k.y) < p.r; }).length * 2 > tr.keys.length);
-        if (old) { Object.assign(h, { manual: true, keep: old.keep, fid: old.fid, dx: old.dx, dy: old.dy, scale: old.scale }); if (state.sel === old) state.sel = h; }
+        if (old) { Object.assign(h, { manual: true, keep: old.keep, fid: old.fid, dx: old.dx, dy: old.dy, scale: old.scale, adjustments: old.adjustments }); if (state.sel === old) state.sel = h; }
         return h;
       }));
       await videoThumbs(item, stale);
@@ -642,7 +650,10 @@
     const out = [];
     for (const tr of it.tracks || []) {
       const p = tr.static ? tr.keys[0] : Tracks.at(tr.keys, t, it.step || MIN_STEP);
-      if (p) out.push({ x: p.x + tr.dx, y: p.y + tr.dy, r: p.r * tr.scale, keep: tr.keep, h: tr });
+      if (p) {
+        const adjustment = Tracks.offsetAt(tr.adjustments, t);
+        out.push({ x: p.x + tr.dx + adjustment.x, y: p.y + tr.dy + adjustment.y, r: p.r * tr.scale, keep: tr.keep, h: tr });
+      }
     }
     return out;
   }
@@ -950,8 +961,8 @@
 
   /* ---------- Interaction: add, select, drag masks ----------
      Videos: clicking a face selects its track (the mask that follows it). Clicking where
-     there is no mask adds a fixed mask for the whole video. Moving or resizing a track
-     adjusts it in every frame. */
+     there is no mask adds a fixed mask for the whole video. A manual position change is local
+     to the current moment and fades into the neighboring frames. */
   const toCanvas = e => Tracks.toFramePoint(e.clientX, e.clientY, canvas.getBoundingClientRect(), canvas.width, canvas.height);
   const nowOf = it => (it.kind === 'video' ? ev.currentTime : 0);
   const hit = (masks, p) => { for (let i = masks.length - 1; i >= 0; i--) { const m = masks[i]; const k = S().mode === 'sticker' ? 1.08 : 1; if (((p.x - m.x) / (m.r * k)) ** 2 + ((p.y - m.y) / (m.r * 1.2 * k)) ** 2 <= 1) return m.h; } return null; };
@@ -966,7 +977,10 @@
     canvas.setPointerCapture(e.pointerId);
     if (!h) { square = { p, q: p, cx: e.clientX, cy: e.clientY, on: false }; return; }
     state.sel = h; state.group = [];
-    drag = it.kind === 'video' ? { p, ox: h.dx, oy: h.dy } : { p, ox: h.x, oy: h.y };
+    if (it.kind === 'video') {
+      const t = nowOf(it), adjustment = Tracks.offsetAt(h.adjustments, t);
+      drag = { p, t, ox: h.dx + adjustment.x, oy: h.dy + adjustment.y, adjustments: (h.adjustments || []).map(k => ({ ...k })) };
+    } else drag = { p, ox: h.x, oy: h.y };
     draw();
   });
   function drawSquare(sq) {
@@ -987,7 +1001,10 @@
     }
     if (drag && state.sel) {
       const nx = drag.ox + p.x - drag.p.x, ny = drag.oy + p.y - drag.p.y;
-      if (it.kind === 'video') { state.sel.dx = nx; state.sel.dy = ny; } else { state.sel.x = nx; state.sel.y = ny; }
+      if (it.kind === 'video') {
+        state.sel.adjustments = Tracks.adjustOffsets(drag.adjustments, drag.t, nx - state.sel.dx, ny - state.sel.dy, it.duration);
+        if (state.sel.auto) state.sel.manual = true;
+      } else { state.sel.x = nx; state.sel.y = ny; }
       it.reviewed = false; paint();
     } else canvas.style.cursor = hit(masksOf(it, nowOf(it)), p) ? 'move' : 'crosshair';
   });
@@ -1007,7 +1024,7 @@
       it.reviewed = false; state.sel = h; state.group = []; draw();
       return;
     }
-    if (drag && state.sel && state.sel.static) state.sel.thumbUrl = null;
+    if (drag && state.sel && it && it.kind === 'video') state.sel.thumbUrl = null;
     drag = null; refresh();
   });
   canvas.addEventListener('pointercancel', () => { square = null; drag = null; paint(); });
@@ -1041,7 +1058,12 @@
     } else if (h && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {
       e.preventDefault();
       const dx = e.key === 'ArrowLeft' ? -d : e.key === 'ArrowRight' ? d : 0, dy = e.key === 'ArrowUp' ? -d : e.key === 'ArrowDown' ? d : 0;
-      if (it.kind === 'video') { h.dx += dx; h.dy += dy; if (h.static) h.thumbUrl = null; } else { h.x += dx; h.y += dy; }
+      if (it.kind === 'video') {
+        const t = nowOf(it), adjustment = Tracks.offsetAt(h.adjustments, t);
+        h.adjustments = Tracks.adjustOffsets(h.adjustments, t, adjustment.x + dx, adjustment.y + dy, it.duration);
+        if (h.auto) h.manual = true;
+        h.thumbUrl = null;
+      } else { h.x += dx; h.y += dy; }
       it.reviewed = false; draw();
     } else if (h && !h.keep && ['+', '=', '-', '−', '_'].includes(e.key)) {
       e.preventDefault();
@@ -1134,7 +1156,7 @@
   function signature(it) {
     const s = it.style, st = s.sticker === 'custom' ? 'custom:' + (s.customSticker && s.customSticker.rev) : s.sticker.char;
     const hs = it.kind === 'video'
-      ? it.tracks.map(t => [t.keep, t.dx, t.dy, t.scale, t.static ? t.keys.map(k => [k.t, k.x, k.y, k.r]) : keysId(t.keys)])
+      ? it.tracks.map(t => [t.keep, t.dx, t.dy, t.adjustments || [], t.scale, t.static ? t.keys.map(k => [k.t, k.x, k.y, k.r]) : keysId(t.keys)])
       : it.masks.map(m => [m.keep, m.x, m.y, m.r]);
     return JSON.stringify([s.mode, s.intensity, st, hs]);
   }

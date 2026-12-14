@@ -10,6 +10,34 @@ test('pointer coordinates map to the original frame size on a responsive canvas'
   assert.deepStrictEqual(p, { x: 960, y: 540 });
 });
 
+test('a local position edit fades linearly over ten export frames on both sides', () => {
+  const duration = 3, t = 1, window = T.EDIT_FRAMES / T.EDIT_FPS;
+  const adjustments = T.adjustOffsets([], t, 12, -6, duration);
+  assert.deepStrictEqual(T.offsetAt(adjustments, t), { x: 12, y: -6 });
+  assert.deepStrictEqual(T.offsetAt(adjustments, t - window), { x: 0, y: 0 });
+  for (const p of [T.offsetAt(adjustments, t - window / 2), T.offsetAt(adjustments, t + window / 2)]) {
+    assert.ok(Math.abs(p.x - 6) < 1e-9 && Math.abs(p.y + 3) < 1e-9);
+  }
+  assert.deepStrictEqual(T.offsetAt(adjustments, t + window), { x: 0, y: 0 });
+});
+
+test('a local edit preserves existing corrections outside its transition window', () => {
+  const original = [{ t: 0, x: 0, y: 0 }, { t: 1, x: 9, y: 3 }, { t: 2, x: 0, y: 0 }];
+  const updated = T.adjustOffsets(original, 1, 15, 6, 3);
+  const before = T.offsetAt(updated, 0.5), unchanged = T.offsetAt(original, 0.5);
+  assert.ok(Math.abs(before.x - unchanged.x) < 1e-9 && Math.abs(before.y - unchanged.y) < 1e-9);
+  assert.deepStrictEqual(T.offsetAt(updated, 1), { x: 15, y: 6 });
+  assert.deepStrictEqual(original[1], { t: 1, x: 9, y: 3 });
+});
+
+test('a local edit near a video boundary fades only across available frames', () => {
+  const updated = T.adjustOffsets([], 0.1, 9, 0, 1), window = T.EDIT_FRAMES / T.EDIT_FPS;
+  assert.strictEqual(updated[0].t, 0);
+  assert.strictEqual(updated[updated.length - 1].t, 0.1 + window);
+  assert.deepStrictEqual(T.offsetAt(updated, 0), { x: 0, y: 0 });
+  assert.deepStrictEqual(T.offsetAt(updated, 0.1), { x: 9, y: 0 });
+});
+
 test('one moving face becomes one track and is interpolated', () => {
   const frames = [0, 1, 2].map(t => ({ t, compared: false, faces: [face(100 + 10 * t, 100)] }));
   const tracks = T.build(frames);

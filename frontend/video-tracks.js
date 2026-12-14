@@ -250,7 +250,31 @@
     };
   }
 
-  const api = { build, at, follow, toFramePoint, MAX_GAP, KEEP_RATIO };
+  const EDIT_FRAMES = 10, EDIT_FPS = 30;
+  function offsetAt(points, t) {
+    if (!points || !points.length) return { x: 0, y: 0 };
+    if (t <= points[0].t) return { x: points[0].x, y: points[0].y };
+    const last = points[points.length - 1];
+    if (t >= last.t) return { x: last.x, y: last.y };
+    let lo = 0, hi = points.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (points[mid].t <= t) lo = mid; else hi = mid; }
+    const a = points[lo], b = points[hi], f = (t - a.t) / (b.t - a.t);
+    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
+  }
+
+  // Replace the correction around t, fading linearly to the previous correction within 10 frames.
+  function adjustOffsets(points, t, x, y, duration) {
+    const window = EDIT_FRAMES / EDIT_FPS, start = Math.max(0, t - window), end = Math.min(duration, t + window);
+    const before = offsetAt(points, start), after = offsetAt(points, end);
+    const next = (points || []).filter(p => p.t < start || p.t > end);
+    const byTime = new Map(next.map(p => [p.t, { ...p }]));
+    byTime.set(start, { t: start, ...before });
+    byTime.set(end, { t: end, ...after });
+    byTime.set(t, { t, x, y });
+    return [...byTime.values()].sort((a, b) => a.t - b.t);
+  }
+
+  const api = { build, at, follow, toFramePoint, offsetAt, adjustOffsets, EDIT_FRAMES, EDIT_FPS, MAX_GAP, KEEP_RATIO };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ResguardoTracks = api;
 })(typeof self !== 'undefined' ? self : this);
