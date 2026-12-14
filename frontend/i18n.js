@@ -293,6 +293,8 @@
       'We found {n} face in the video. Play the video, or step through with ‹ ›, to check that the masks follow each face.',
     'Encontramos {n} rostros en el video. Reproduce el video, o avanza de a poco con ‹ ›, para revisar que las máscaras sigan cada cara.':
       'We found {n} faces in the video. Play the video, or step through with ‹ ›, to check that the masks follow each face.',
+    'Arrastra una máscara para moverla; en videos, el ajuste se aplica a toda su pista y se incluye al exportar.':
+      'Drag a mask to move it; in videos, the adjustment applies to its entire track and is included in the export.',
     ' No pudimos analizar {f} de {n} momentos del video: revísalo con atención antes de descargar.': " We couldn't analyze {f} of {n} moments of the video: check it carefully before downloading.",
     'Hoy se alcanzó el límite de detecciones automáticas del servicio. Puedes agregar máscaras fijas con un clic sobre cada rostro, o volver mañana.':
       "Today's limit of automatic detections was reached. You can add fixed masks with a click on each face, or come back tomorrow.",

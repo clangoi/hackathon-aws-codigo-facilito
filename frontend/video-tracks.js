@@ -242,7 +242,15 @@
     return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, r };
   }
 
-  const api = { build, at, follow, MAX_GAP, KEEP_RATIO };
+  // Map pointer coordinates from the responsive canvas to its original frame resolution.
+  function toFramePoint(clientX, clientY, rect, width, height) {
+    return {
+      x: (clientX - rect.left) * width / rect.width,
+      y: (clientY - rect.top) * height / rect.height,
+    };
+  }
+
+  const api = { build, at, follow, toFramePoint, MAX_GAP, KEEP_RATIO };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ResguardoTracks = api;
 })(typeof self !== 'undefined' ? self : this);

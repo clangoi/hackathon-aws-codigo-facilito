@@ -446,6 +446,7 @@
     item.warn = failed > 0;
     return (!auto.length ? T(TT('No encontramos rostros en el video. Puedes agregar una máscara fija con un clic.', 'No encontramos rostros en el video. Puedes agregar una máscara fija tocando la imagen.'))
       : P(auto.length, 'Encontramos {n} rostro en el video. Reproduce el video, o avanza de a poco con ‹ ›, para revisar que las máscaras sigan cada cara.', 'Encontramos {n} rostros en el video. Reproduce el video, o avanza de a poco con ‹ ›, para revisar que las máscaras sigan cada cara.'))
+      + ' ' + T('Arrastra una máscara para moverla; en videos, el ajuste se aplica a toda su pista y se incluye al exportar.')
       + (failed ? T(' No pudimos analizar {f} de {n} momentos del video: revísalo con atención antes de descargar.', { f: failed, n }) : '');
   }
   const errorNote = (e, video) => e && e.daily
@@ -951,7 +952,7 @@
      Videos: clicking a face selects its track (the mask that follows it). Clicking where
      there is no mask adds a fixed mask for the whole video. Moving or resizing a track
      adjusts it in every frame. */
-  const toCanvas = e => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height }; };
+  const toCanvas = e => Tracks.toFramePoint(e.clientX, e.clientY, canvas.getBoundingClientRect(), canvas.width, canvas.height);
   const nowOf = it => (it.kind === 'video' ? ev.currentTime : 0);
   const hit = (masks, p) => { for (let i = masks.length - 1; i >= 0; i--) { const m = masks[i]; const k = S().mode === 'sticker' ? 1.08 : 1; if (((p.x - m.x) / (m.r * k)) ** 2 + ((p.y - m.y) / (m.r * 1.2 * k)) ** 2 <= 1) return m.h; } return null; };
   // Pressing where there is no mask: a click adds a mask there; holding and dragging draws a

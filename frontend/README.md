@@ -23,7 +23,7 @@ No hay paso de build: son archivos estáticos. Se publica tal cual con Amplify (
 1. El usuario elige fotos o videos (varios a la vez).
 2. Cada archivo se manda al endpoint `/detect-faces` del backend, que devuelve las cajas de las caras.
 3. Las caras que deben quedar visibles (las de las fotos de referencia) se marcan; el resto se cubre con pixelado, desenfoque o sticker (emoji o imagen propia).
-4. En videos, `video-tracks.js` sigue cada cara entre cuadros (aguanta huecos cortos sin verla) y la cubre durante todo el recorrido; el resultado se recodifica en el propio navegador.
+4. En videos, `video-tracks.js` sigue cada cara entre cuadros (aguanta huecos cortos sin verla) y la cubre durante todo el recorrido. Puedes arrastrar la máscara para corregir su posición: el puntero se convierte a coordenadas de la resolución original del cuadro y el desplazamiento se aplica a toda la pista. Los cambios permanecen en el estado local y se usan al exportar; el video y sus correcciones no se envían al backend.
 5. Hay vista previa antes de descargar, botón de compartir y instalación como PWA.
 
 ## Privacidad

@@ -5,6 +5,11 @@ const T = require('../video-tracks.js');
 
 const face = (x, y, r = 20, match = false) => ({ x, y, r, match });
 
+test('pointer coordinates map to the original frame size on a responsive canvas', () => {
+  const p = T.toFramePoint(300, 162.5, { left: 100, top: 50, width: 400, height: 225 }, 1920, 1080);
+  assert.deepStrictEqual(p, { x: 960, y: 540 });
+});
+
 test('one moving face becomes one track and is interpolated', () => {
   const frames = [0, 1, 2].map(t => ({ t, compared: false, faces: [face(100 + 10 * t, 100)] }));
   const tracks = T.build(frames);
