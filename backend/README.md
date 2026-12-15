@@ -118,6 +118,21 @@ El frontend lo llama apenas el usuario sube fotos (varias a la vez, de 3 en 3), 
 
 **URL:** por defecto el frontend usa `http://localhost:8000`. Para cambiarla, define `window.RESGUARDO_API_URL` antes del script de `frontend/index.html`.
 
+### `POST /reanalyze-window`
+
+Reanaliza cuadros seleccionados por el navegador alrededor de un rostro dibujado manualmente. El backend no recibe el video ni extrae cuadros: procesa las imágenes en memoria con Rekognition y las descarta.
+
+**Petición:** `multipart/form-data`
+
+| Campo | Obligatorio | Descripción |
+|---|---|---|
+| `frames` | Sí, repetible | De 1 a 17 cuadros JPEG extraídos localmente, en orden temporal. |
+| `frame_times` | Sí | JSON con un tiempo creciente por cuadro, en segundos. |
+| `seed_bbox` | Sí | JSON con la caja dibujada en píxeles: `{ "x", "y", "width", "height" }`. |
+| `seed_index` | Sí | Índice del cuadro que corresponde a la caja semilla. |
+
+La respuesta contiene `seed_index` y `frames`, cada uno con el tiempo y las detecciones en píxeles. La app usa la caja semilla para iniciar la pista, y combina las detecciones con las máscaras actuales sin duplicar cajas con IoU mayor que 0,5. Cada cuadro cuenta como una llamada a Rekognition para el límite diario. Se aceptan hasta 17 cuadros, con un límite combinado de 5 MB y el límite general de 15 MB por archivo; así la petición se mantiene dentro del límite de 6 MB de Lambda.
+
 ## Despliegue en AWS Lambda
 
 El backend corre en AWS Lambda (Python 3.12) con una URL pública (Function URL), en `us-east-2`. Para desplegarlo o actualizarlo:

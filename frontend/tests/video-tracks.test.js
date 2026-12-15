@@ -38,6 +38,32 @@ test('a local edit near a video boundary fades only across available frames', ()
   assert.deepStrictEqual(T.offsetAt(updated, 0.1), { x: 9, y: 0 });
 });
 
+test('a local size edit fades linearly over ten export frames on both sides', () => {
+  const duration = 3, t = 1, window = T.EDIT_FRAMES / T.EDIT_FPS;
+  const adjustments = T.adjustScales([], t, 1.5, duration);
+  assert.strictEqual(T.scaleAt(adjustments, t), 1.5);
+  assert.strictEqual(T.scaleAt(adjustments, t - window), 1);
+  assert.ok(Math.abs(T.scaleAt(adjustments, t - window / 2) - 1.25) < 1e-9);
+  assert.ok(Math.abs(T.scaleAt(adjustments, t + window / 2) - 1.25) < 1e-9);
+  assert.strictEqual(T.scaleAt(adjustments, t + window), 1);
+});
+
+test('a local size edit preserves existing corrections outside its transition window', () => {
+  const original = [{ t: 0, scale: 1 }, { t: 1, scale: 1.5 }, { t: 2, scale: 1 }];
+  const updated = T.adjustScales(original, 1, 2, 3);
+  assert.strictEqual(T.scaleAt(updated, 0.5), T.scaleAt(original, 0.5));
+  assert.strictEqual(T.scaleAt(updated, 1), 2);
+  assert.deepStrictEqual(original[1], { t: 1, scale: 1.5 });
+});
+
+test('a local size edit near a video boundary fades only across available frames', () => {
+  const updated = T.adjustScales([], 0.1, 1.5, 1), window = T.EDIT_FRAMES / T.EDIT_FPS;
+  assert.strictEqual(updated[0].t, 0);
+  assert.strictEqual(updated[updated.length - 1].t, 0.1 + window);
+  assert.strictEqual(T.scaleAt(updated, 0), 1);
+  assert.strictEqual(T.scaleAt(updated, 0.1), 1.5);
+});
+
 test('one moving face becomes one track and is interpolated', () => {
   const frames = [0, 1, 2].map(t => ({ t, compared: false, faces: [face(100 + 10 * t, 100)] }));
   const tracks = T.build(frames);
@@ -71,6 +97,39 @@ test('ends are held for one step, then the mask disappears', () => {
   assert.ok(T.at(tracks[0].keys, 4.2, 1));
   assert.ok(T.at(tracks[0].keys, 5.9, 1));
   assert.strictEqual(T.at(tracks[0].keys, 6.5, 1), null);
+});
+
+test('a selected track can be extended with its last known position without changing its keys', () => {
+  const keys = [{ t: 0, x: 10, y: 20, r: 12 }];
+  const extension = T.extend(keys, 2, 3, 0.25);
+  assert.deepStrictEqual(extension, { from: 2, to: 3, x: 10, y: 20, r: 12 });
+  assert.deepStrictEqual(T.atExtended(keys, 2.5, 0.25, extension), { x: 10, y: 20, r: 12 });
+  assert.strictEqual(T.atExtended(keys, 3.1, 0.25, extension), null);
+  assert.deepStrictEqual(keys, [{ t: 0, x: 10, y: 20, r: 12 }]);
+});
+
+test('extension continues from an existing extension when they overlap', () => {
+  const extension = T.extend([{ t: 0, x: 10, y: 20, r: 12 }], 2.5, 4, 0.25,
+    { from: 2, to: 3, x: 40, y: 50, r: 18 });
+  assert.deepStrictEqual(extension, { from: 2.5, to: 4, x: 40, y: 50, r: 18 });
+});
+
+test('IoU compares pixel bounding boxes and handles disjoint boxes', () => {
+  assert.strictEqual(T.iou({ x: 0, y: 0, width: 10, height: 10 }, { x: 5, y: 0, width: 10, height: 10 }), 1 / 3);
+  assert.strictEqual(T.iou({ x: 0, y: 0, width: 10, height: 10 }, { x: 20, y: 20, width: 5, height: 5 }), 0);
+});
+
+test('window fusion keeps existing boxes above the IoU threshold and adds missing times', () => {
+  const box = { x: 10, y: 10, width: 20, height: 20 };
+  const existing = [{ t: 1, x: 20, y: 20, r: 12, box }];
+  const candidates = [
+    { t: 1.02, x: 21, y: 20, r: 12, box },
+    { t: 2, x: 21, y: 20, r: 12, box },
+    { t: 3, x: 80, y: 80, r: 12, box: { x: 70, y: 70, width: 20, height: 20 } },
+  ];
+  const merged = T.mergeKeys(existing, candidates, (keys, t) => t === 2 ? box : null);
+  assert.deepStrictEqual(merged.map(k => k.t), [1, 3]);
+  assert.strictEqual(merged[0], existing[0]);
 });
 
 test('keep needs matches in at least half of the compared samples', () => {

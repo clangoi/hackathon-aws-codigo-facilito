@@ -82,7 +82,7 @@
   }
 
   function add(tr, f, d, k) {
-    tr.keys.push({ t: f.t, x: d.x, y: d.y, r: d.r, fwd: d.fwd, bwd: d.bwd });
+    tr.keys.push({ t: f.t, x: d.x, y: d.y, r: d.r, box: d.box, seed: d.seed, fwd: d.fwd, bwd: d.bwd });
     tr.lastK = k;
     if (f.compared) { tr.cmp++; if (d.match) tr.hits++; }
   }
@@ -242,6 +242,40 @@
     return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, r };
   }
 
+  function extend(keys, from, to, step, previous) {
+    if (!keys || !keys.length || !Number.isFinite(from) || !Number.isFinite(to) || to <= from) return null;
+    const old = previous && from >= previous.from ? previous : null;
+    const p = old || at(keys, from, step) || keys[keys.length - 1];
+    return { from, to, x: p.x, y: p.y, r: p.r };
+  }
+
+  function atExtended(keys, t, step, extension) {
+    const p = at(keys, t, step);
+    if (p) return p;
+    return extension && t >= extension.from && t <= extension.to
+      ? { x: extension.x, y: extension.y, r: extension.r }
+      : null;
+  }
+
+  function iou(a, b) {
+    const x1 = Math.max(a.x, b.x), y1 = Math.max(a.y, b.y);
+    const x2 = Math.min(a.x + a.width, b.x + b.width), y2 = Math.min(a.y + a.height, b.y + b.height);
+    const intersection = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+    const union = a.width * a.height + b.width * b.height - intersection;
+    return union > 0 ? intersection / union : 0;
+  }
+
+  function mergeKeys(existing, candidates, boxAt, threshold = 0.5) {
+    const merged = existing.slice();
+    for (const key of candidates) {
+      if (merged.some(old => Math.abs(old.t - key.t) < 0.05)) continue;
+      const oldBox = boxAt(merged, key.t);
+      if (oldBox && key.box && iou(key.box, oldBox) > threshold) continue;
+      merged.push(key);
+    }
+    return merged.sort((a, b) => a.t - b.t);
+  }
+
   // Map pointer coordinates from the responsive canvas to its original frame resolution.
   function toFramePoint(clientX, clientY, rect, width, height) {
     return {
@@ -274,7 +308,29 @@
     return [...byTime.values()].sort((a, b) => a.t - b.t);
   }
 
-  const api = { build, at, follow, toFramePoint, offsetAt, adjustOffsets, EDIT_FRAMES, EDIT_FPS, MAX_GAP, KEEP_RATIO };
+  function scaleAt(points, t, fallback = 1) {
+    if (!points || !points.length) return fallback;
+    if (t <= points[0].t) return points[0].scale;
+    const last = points[points.length - 1];
+    if (t >= last.t) return last.scale;
+    let lo = 0, hi = points.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (points[mid].t <= t) lo = mid; else hi = mid; }
+    const a = points[lo], b = points[hi], f = (t - a.t) / (b.t - a.t);
+    return a.scale + (b.scale - a.scale) * f;
+  }
+
+  function adjustScales(points, t, scale, duration, fallback = 1) {
+    const window = EDIT_FRAMES / EDIT_FPS, start = Math.max(0, t - window), end = Math.min(duration, t + window);
+    const before = scaleAt(points, start, fallback), after = scaleAt(points, end, fallback);
+    const next = (points || []).filter(p => p.t < start || p.t > end);
+    const byTime = new Map(next.map(p => [p.t, { ...p }]));
+    byTime.set(start, { t: start, scale: before });
+    byTime.set(end, { t: end, scale: after });
+    byTime.set(t, { t, scale });
+    return [...byTime.values()].sort((a, b) => a.t - b.t);
+  }
+
+  const api = { build, at, extend, atExtended, iou, mergeKeys, follow, toFramePoint, offsetAt, adjustOffsets, scaleAt, adjustScales, EDIT_FRAMES, EDIT_FPS, MAX_GAP, KEEP_RATIO };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ResguardoTracks = api;
 })(typeof self !== 'undefined' ? self : this);

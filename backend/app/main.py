@@ -8,6 +8,7 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import math
 import os
 import time
 from datetime import datetime, timezone
@@ -15,7 +16,7 @@ from functools import lru_cache
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 from starlette.formparsers import MultiPartParser
@@ -32,6 +33,8 @@ MAX_REQUEST_BYTES = 40 * 1024 * 1024
 MultiPartParser.spool_max_size = MAX_REQUEST_BYTES
 
 MAX_REFERENCES = 10
+MAX_REANALYZE_FRAMES = 17
+MAX_REANALYZE_BYTES = 5 * 1024 * 1024
 CREDENTIAL_ERRORS = {"ExpiredTokenException", "ExpiredToken", "UnrecognizedClientException", "InvalidSignatureException", "InvalidClientTokenId"}
 
 log = logging.getLogger("resguardo")
@@ -62,6 +65,15 @@ def _env_int(name: str, default: int) -> int:
     except ValueError:
         log.warning("invalid %s value, using %s", name, default)
         return default
+
+
+def _finite_number(value) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 SIMILARITY_THRESHOLD = _env_float("SIMILARITY_THRESHOLD", 90.0, 0.0, 100.0)
@@ -260,3 +272,64 @@ async def detect_faces_endpoint(
         del image, refs
 
     return result.as_dict()
+
+
+@api.post("/reanalyze-window")
+async def reanalyze_window_endpoint(
+    frames: list[UploadFile] = File(...),
+    frame_times: str = Form(...),
+    seed_bbox: str = Form(...),
+    seed_index: int = Form(...),
+):
+    if not frames or len(frames) > MAX_REANALYZE_FRAMES:
+        raise HTTPException(400, f"La ventana debe incluir entre 1 y {MAX_REANALYZE_FRAMES} cuadros.")
+    try:
+        times = json.loads(frame_times)
+        bbox = json.loads(seed_bbox)
+    except (json.JSONDecodeError, TypeError):
+        raise HTTPException(400, "Los tiempos o la caja semilla no son válidos.")
+    if (not isinstance(times, list) or len(times) != len(frames)
+            or any(not _finite_number(t) or t < 0 for t in times)
+            or any(a >= b for a, b in zip(times, times[1:]))):
+        raise HTTPException(400, "Debe haber un tiempo creciente por cada cuadro.")
+    if not 0 <= seed_index < len(frames):
+        raise HTTPException(400, "El índice del cuadro semilla está fuera de la ventana.")
+    if (not isinstance(bbox, dict)
+            or any(not _finite_number(bbox.get(k)) for k in ("x", "y", "width", "height"))
+            or bbox["x"] < 0 or bbox["y"] < 0 or bbox["width"] <= 0 or bbox["height"] <= 0):
+        raise HTTPException(400, "La caja semilla no es válida.")
+
+    images = []
+    total_bytes = 0
+    try:
+        for i, frame in enumerate(frames):
+            images.append(await _read(frame, f"El cuadro {i + 1}"))
+            total_bytes += len(images[-1])
+            if total_bytes > MAX_REANALYZE_BYTES:
+                raise HTTPException(413, "La ventana de reanálisis pesa más de 5 MB.")
+        if not await run_in_threadpool(spend_daily_budget, len(images)):
+            raise HTTPException(429, {"message": "Se alcanzó el límite diario de detecciones. Vuelve a intentarlo mañana.", "limit": "daily"})
+
+        results = []
+        for image, timestamp in zip(images, times):
+            try:
+                result = await run_in_threadpool(detect_faces, rekognition(), image, [], SIMILARITY_THRESHOLD)
+            except InvalidImage:
+                raise HTTPException(400, "No pudimos leer uno de los cuadros.")
+            except NoCredentialsError:
+                log.error("AWS credentials not found")
+                raise HTTPException(503, "El servidor no tiene credenciales de AWS configuradas.")
+            except (ClientError, BotoCoreError) as exc:
+                code = exc.response.get("Error", {}).get("Code") if isinstance(exc, ClientError) else type(exc).__name__
+                log.error("Rekognition error: %s", code)
+                if code in CREDENTIAL_ERRORS:
+                    raise HTTPException(503, "Las credenciales de AWS del servidor vencieron o no son válidas.")
+                if code == "AccessDeniedException":
+                    raise HTTPException(503, "Las credenciales de AWS no tienen permiso para usar Rekognition.")
+                raise HTTPException(502, "Falló la detección de rostros en AWS.")
+            results.append({"t": timestamp, "faces": [face.as_dict() for face in result.faces]})
+        return {"seed_index": seed_index, "frames": results}
+    finally:
+        for frame in frames:
+            await frame.close()
+        images.clear()

@@ -27,6 +27,7 @@
   // Videos: the browser samples frames, the backend finds faces in them, video-tracks.js follows
   // each face between samples. The video file itself is never uploaded.
   const MAX_VIDEO_SECONDS = 60, MAX_SAMPLES = 240, MIN_STEP = 0.25, VIDEO_SIDE = 1280;
+  const REANALYZE_SIDE = 640, MAX_REANALYZE_FRAME_BYTES = 450 * 1024;
   // Measured with the deployed backend (Dec 2026): each frame takes about 1 s to analyse and 3
   // go at the same time, so 4 frames per second of video take about 1.5 s. Used for the first
   // estimate; once some frames are back, the time left comes from the real pace.
@@ -169,7 +170,7 @@
     } else if (!h.thumbUrl && ev.dataset.id === String(it.id) && ev.readyState >= 2) {
       const c = document.createElement('canvas'); c.width = it.w; c.height = it.h;
       c.getContext('2d').drawImage(ev, 0, 0, it.w, it.h);
-      const t = ev.currentTime, k = h.static ? h.keys[0] : Tracks.at(h.keys, t, it.step || MIN_STEP);
+      const t = ev.currentTime, k = h.static ? h.keys[0] : Tracks.atExtended(h.keys, t, it.step || MIN_STEP, h.extension);
       if (k) {
         const adjustment = Tracks.offsetAt(h.adjustments, t);
         h.thumbUrl = cutThumb(c, it.w, it.h, k.x + h.dx + adjustment.x, k.y + h.dy + adjustment.y, k.r * h.scale);
@@ -429,7 +430,25 @@
       return resp.json();
     }
   }
-  const toBox = (b, pad) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2, r: Math.max(b.width / 2, b.height / 2.4) * pad, conf: b.confidence });
+  async function postReanalyzeWindow(blobs, times, seedIndex, bbox) {
+    const form = new FormData();
+    blobs.forEach((blob, i) => form.append('frames', blob, `cuadro-${i}.jpg`));
+    form.append('frame_times', JSON.stringify(times));
+    form.append('seed_bbox', JSON.stringify(bbox));
+    form.append('seed_index', String(seedIndex));
+    const response = await fetch(API_URL + '/reanalyze-window', { method: 'POST', body: form });
+    if (response.status === 429) {
+      const body = await response.clone().json().catch(() => null);
+      if (body && body.detail && body.detail.limit === 'daily') { const e = new Error('daily limit'); e.daily = true; throw e; }
+    }
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return response.json();
+  }
+  const toBox = (b, pad) => ({
+    x: b.x + b.width / 2, y: b.y + b.height / 2,
+    r: Math.max(b.width / 2, b.height / 2.4) * pad,
+    conf: b.confidence, box: { x: b.x, y: b.y, width: b.width, height: b.height },
+  });
 
   const queue = []; let active = 0;
   function enqueueDetect(item) {
@@ -628,7 +647,7 @@
       item.tracks = item.tracks.filter(t => !t.auto).concat(Tracks.build(res.frames).map(tr => {
         const h = { auto: true, keys: tr.keys, keep: false, dx: 0, dy: 0, scale: 1 };
         const old = manual.find(o => tr.keys.filter(k => { const p = Tracks.at(o.keys, k.t, step); return p && Math.hypot(p.x - k.x, p.y - k.y) < p.r; }).length * 2 > tr.keys.length);
-        if (old) { Object.assign(h, { manual: true, keep: old.keep, fid: old.fid, dx: old.dx, dy: old.dy, scale: old.scale, adjustments: old.adjustments }); if (state.sel === old) state.sel = h; }
+        if (old) { Object.assign(h, { manual: true, keep: old.keep, fid: old.fid, dx: old.dx, dy: old.dy, scale: old.scale, adjustments: old.adjustments, scaleAdjustments: old.scaleAdjustments }); if (state.sel === old) state.sel = h; }
         return h;
       }));
       await videoThumbs(item, stale);
@@ -643,16 +662,143 @@
   }
   $('detect').onclick = () => { const it = cur(); if (loaded(it)) enqueueDetect(it); };
 
+  function windowTimes(center, radius, duration) {
+    const start = Math.max(0, center - radius), end = Math.min(Math.max(0, duration - 0.05), center + radius);
+    const times = [start, end, center];
+    for (let t = start + MIN_STEP; t < end; t += MIN_STEP) times.push(t);
+    return [...new Set(times.map(t => Math.round(t * 1000) / 1000))].sort((a, b) => a - b);
+  }
+
+  function trackBoxAt(item, track, t) {
+    const p = track.static ? track.keys[0] : Tracks.atExtended(track.keys, t, item.step || MIN_STEP, track.extension);
+    if (!p) return null;
+    const adjustment = Tracks.offsetAt(track.adjustments, t), r = p.r * Tracks.scaleAt(track.scaleAdjustments, t, track.scale || 1);
+    const x = p.x + (track.dx || 0) + adjustment.x, y = p.y + (track.dy || 0) + adjustment.y;
+    return { x: x - r, y: y - 1.2 * r, width: 2 * r, height: 2.4 * r };
+  }
+
+  function mergeWindowTrack(item, candidate, start, end) {
+    const keys = candidate.keys.map(k => ({ ...k })).sort((a, b) => a.t - b.t);
+    const first = keys[0], last = keys[keys.length - 1];
+    if (first.t > start + 0.001) keys.unshift({ ...first, t: start, seed: false });
+    if (last.t < end - 0.001) keys.push({ ...last, t: end, seed: false });
+    const overlaps = item.tracks.map(track => {
+      const count = keys.reduce((n, key) => {
+        const old = trackBoxAt(item, track, key.t);
+        return n + (old && key.box && Tracks.iou(key.box, old) > 0.5 ? 1 : 0);
+      }, 0);
+      return { track, count };
+    }).filter(x => x.count > 0).sort((a, b) => b.count - a.count);
+    const target = overlaps.length ? overlaps[0].track : null;
+    if (!target) {
+      const track = { keys, keep: false, dx: 0, dy: 0, scale: 1, manual: true };
+      item.tracks.push(track);
+      return { track, added: true };
+    }
+    if (target.static) return { track: target, added: false };
+    target.keys = Tracks.mergeKeys(target.keys, keys, (merged, t) => trackBoxAt(item, { ...target, keys: merged }, t));
+    target.manual = true;
+    target.thumbUrl = null;
+    return { track: target, added: false };
+  }
+
+  async function reanalyzeWindow(item, bbox, radius) {
+    if (item.reanalysis || item.removed) return;
+    const center = Math.max(0, Math.min(item.duration - 0.05, nowOf(item)));
+    const times = windowTimes(center, radius, item.duration);
+    const seedIndex = times.findIndex(t => Math.abs(t - center) < 0.001);
+    if (times.length > 17 || seedIndex < 0) throw new Error('Invalid reanalysis window');
+    const start = times[0], end = times[times.length - 1];
+    const requestId = item.windowRequest = (item.windowRequest || 0) + 1;
+    const stale = () => item.removed || item.windowRequest !== requestId;
+    item.reanalysis = { start, end };
+    refresh();
+    try {
+      const response = await oneAtATime(item, async () => {
+        const video = item.av, frame = document.createElement('canvas');
+        const cx = frame.getContext('2d'), blobs = [];
+        const scales = [], initialScale = Math.min(1, REANALYZE_SIDE / Math.max(item.w, item.h));
+        if (video.readyState < 2) await once(video, 'loadeddata');
+        for (const t of times) {
+          if (stale()) return null;
+          await seekTo(video, t);
+          let scale = initialScale, blob = null;
+          for (let attempt = 0; attempt < 6; attempt++) {
+            frame.width = Math.max(1, Math.round(item.w * scale));
+            frame.height = Math.max(1, Math.round(item.h * scale));
+            cx.drawImage(video, 0, 0, frame.width, frame.height);
+            blob = await new Promise(resolve => frame.toBlob(resolve, 'image/jpeg', 0.8));
+            if (!blob || blob.size <= MAX_REANALYZE_FRAME_BYTES) break;
+            scale *= 0.75;
+          }
+          if (!blob || blob.size > MAX_REANALYZE_FRAME_BYTES) throw new Error('Could not encode a bounded video frame');
+          scales.push({ x: frame.width / item.w, y: frame.height / item.h });
+          blobs.push(blob);
+        }
+        const seedScale = scales[seedIndex];
+        const scaledSeed = {
+          x: bbox.x * seedScale.x, y: bbox.y * seedScale.y,
+          width: bbox.width * seedScale.x, height: bbox.height * seedScale.y,
+        };
+        return { result: await postReanalyzeWindow(blobs, times, seedIndex, scaledSeed), scales };
+      });
+      if (!response || stale()) return;
+      const { result: analysis, scales } = response;
+      const seedFrame = analysis.frames[seedIndex];
+      if (!seedFrame) throw new Error('Missing seed frame in response');
+      const upscaleFace = (face, i) => ({
+        ...face, x: face.x / scales[i].x, y: face.y / scales[i].y,
+        width: face.width / scales[i].x, height: face.height / scales[i].y,
+      });
+      const seed = toBox(bbox, 1.15);
+      seed.seed = true;
+      const seedMatches = seedFrame.faces.map(face => toBox(upscaleFace(face, seedIndex), 1.25))
+        .sort((a, b) => Tracks.iou(bbox, b.box) - Tracks.iou(bbox, a.box));
+      const selectedSeed = seedMatches.length && Tracks.iou(bbox, seedMatches[0].box) > 0.5
+        ? Object.assign(seedMatches[0], { seed: true }) : seed;
+      const frames = analysis.frames.map((frame, i) => ({
+        t: frame.t,
+        compared: false,
+        faces: i === seedIndex ? [selectedSeed] : frame.faces.map(face => toBox(upscaleFace(face, i), 1.25)),
+      }));
+      const candidate = Tracks.build(frames).find(track => track.keys.some(key => key.seed));
+      if (!candidate) throw new Error('Seeded face track was not created');
+      const result = mergeWindowTrack(item, candidate, start, end);
+      result.track.thumbUrl = null;
+      item.reviewed = false;
+      if (cur() === item) {
+        state.sel = result.track; state.group = [];
+        draw();
+      }
+      const detected = analysis.frames.some(frame => frame.faces.length);
+      announce(T(!detected
+        ? 'No se detectaron caras en la ventana; la caja manual cubre ese rango.'
+        : result.added
+          ? 'Se agregó el rostro y se actualizaron las máscaras de la ventana.'
+          : 'El rostro ya estaba en una pista; se completó su seguimiento sin duplicarlo.'));
+    } catch (e) {
+      if (!stale()) {
+        flash = () => T(e && e.daily
+          ? 'Hoy se alcanzó el límite diario de detecciones. Vuelve mañana.'
+          : 'No pudimos reanalizar la ventana. Inténtalo de nuevo.');
+        announce(flash(), true);
+      }
+    } finally {
+      if (!stale()) { item.reanalysis = null; refresh(); }
+    }
+  }
+
   /* ---------- Masks of a file at a moment ----------
      Photos: their masks. Videos: where each track is at time t, plus its manual adjustments. */
   function masksOf(it, t) {
     if (it.kind !== 'video') return it.masks.map(m => ({ x: m.x, y: m.y, r: m.r, keep: m.keep, h: m }));
     const out = [];
     for (const tr of it.tracks || []) {
-      const p = tr.static ? tr.keys[0] : Tracks.at(tr.keys, t, it.step || MIN_STEP);
+      const p = tr.static ? tr.keys[0] : Tracks.atExtended(tr.keys, t, it.step || MIN_STEP, tr.extension);
       if (p) {
         const adjustment = Tracks.offsetAt(tr.adjustments, t);
-        out.push({ x: p.x + tr.dx + adjustment.x, y: p.y + tr.dy + adjustment.y, r: p.r * tr.scale, keep: tr.keep, h: tr });
+        const scale = Tracks.scaleAt(tr.scaleAdjustments, t, tr.scale || 1);
+        out.push({ x: p.x + tr.dx + adjustment.x, y: p.y + tr.dy + adjustment.y, r: p.r * scale, keep: tr.keep, h: tr });
       }
     }
     return out;
@@ -802,7 +948,7 @@
       if (!sel) state.sel = null;
       state.group = state.group.filter(h => handlesOf(it).includes(h));
       if (sel) {
-        $('size').value = Math.round(it.kind === 'video' ? sel.scale * 100 : sel.r / baseR(it) * 100);
+        $('size').value = Math.round(it.kind === 'video' ? Tracks.scaleAt(sel.scaleAdjustments, nowOf(it), sel.scale || 1) * 100 : sel.r / baseR(it) * 100);
         $('sizeOut').textContent = $('size').value + '%';
         $('size').setAttribute('aria-valuetext', $('size').value + '%');
       }
@@ -836,6 +982,7 @@
   };
   const PENDING = ['loading', 'queued', 'detecting'];
   function badgeFor(it) {
+    if (it.reanalysis) return [T('Reanalizando…'), ''];
     if (it.kind === 'video' && it.status === 'detecting') { const left = timeLeft(it); return [T('Analizando {p}%', { p: Math.round((it.progress || 0) * 100) }) + (left ? ` · ${secs(left)}` : ''), '']; }
     const hs = handlesOf(it);
     if (it.status === 'ready' || (it.status === 'error' && hs.length)) {
@@ -847,7 +994,25 @@
     const b = BADGE[it.status];
     return b ? [T(b[0]), b[1]] : ['', ''];
   }
-  const exportable = it => loaded(it) && !PENDING.includes(it.status) && (it.kind !== 'video' || !!videoType);
+  const exportable = it => loaded(it) && !PENDING.includes(it.status) && !it.reanalysis && (it.kind !== 'video' || !!videoType);
+  function syncVideoTools(it) {
+    const isVideo = !!(it && it.kind === 'video' && loaded(it));
+    $('videoTools').hidden = !isVideo;
+    $('manualFaceMode').disabled = !isVideo || !!(it && (PENDING.includes(it.status) || it.reanalysis));
+    $('manualFaceMode').setAttribute('aria-pressed', String(!!(it && it.manualMode)));
+    $('manualFaceMode').textContent = T(it && it.manualMode ? 'Cancelar dibujo' : 'Agregar rostro manual');
+    const selected = isVideo && it.tracks.includes(state.sel) && !state.sel.static;
+    $('extendTools').hidden = !selected || !!it.reanalysis;
+    $('extendTrack').disabled = !selected || !!it.reanalysis;
+    const status = $('windowStatus'), range = $('windowRange');
+    const job = isVideo && it.reanalysis;
+    status.hidden = !job;
+    if (job) {
+      $('windowStatusText').textContent = T('Reanalizando {a}–{b}…', { a: fmt(job.start), b: fmt(job.end) });
+      range.style.left = (job.start / it.duration * 100) + '%';
+      range.style.width = (Math.max(0, job.end - job.start) / it.duration * 100) + '%';
+    }
+  }
   const thumbsEl = $('thumbs');
   let wasPending = false;
   function renderTray() {
@@ -898,15 +1063,16 @@
     $('facesStep').classList.toggle('locked', !it);
     $('panelFile').textContent = it ? it.name : T('Sube un archivo para empezar');
     $('panelFile').title = it ? it.name : '';
-    const ok = loaded(it), busy = !!(it && PENDING.includes(it.status)), isVid = !!(it && it.kind === 'video');
+    const ok = loaded(it), busy = !!(it && (PENDING.includes(it.status) || it.reanalysis)), isVid = !!(it && it.kind === 'video');
+    syncVideoTools(it);
     $('detect').disabled = !ok || busy;
-    $('detect').textContent = T(busy ? (isVid ? 'Analizando…' : 'Detectando…') : (isVid ? 'Analizar de nuevo' : 'Detectar de nuevo'));
+    $('detect').textContent = T(it && it.reanalysis ? 'Reanalizando…' : busy ? (isVid ? 'Analizando…' : 'Detectando…') : (isVid ? 'Analizar de nuevo' : 'Detectar de nuevo'));
     // The image, for screen readers: which file, and how many faces are covered and visible
     const hsAll = ok ? handlesOf(it) : [], covN = hsAll.filter(h => !h.keep).length;
     canvas.setAttribute('aria-label', !ok ? T('Sube un archivo para empezar') : hsAll.length
       ? T('Vista previa de {name}: {c} cubiertas y {v} visibles. Para elegir qué caras cubrir, usa la lista de caras.', { name: it.name, c: covN, v: hsAll.length - covN })
       : T('Vista previa de {name}: no hay caras marcadas. Enter agrega una máscara.', { name: it.name }));
-    $('clear').disabled = !ok;
+    $('clear').disabled = !ok || busy;
     $('count').textContent = ok ? handlesOf(it).filter(m => !m.keep).length : '–';
     $('legend').hidden = !(ok && handlesOf(it).some(m => m.keep));
     if (!ok) $('maskPop').hidden = true;
@@ -965,14 +1131,47 @@
      to the current moment and fades into the neighboring frames. */
   const toCanvas = e => Tracks.toFramePoint(e.clientX, e.clientY, canvas.getBoundingClientRect(), canvas.width, canvas.height);
   const nowOf = it => (it.kind === 'video' ? ev.currentTime : 0);
+  $('manualFaceMode').onclick = () => {
+    const it = cur();
+    if (!it || it.kind !== 'video' || it.reanalysis) return;
+    it.manualMode = !it.manualMode;
+    if (it.manualMode) { ev.pause(); state.sel = null; state.group = []; }
+    draw();
+    if (it.manualMode) { canvas.focus(); announce(T('Dibuja un rectángulo alrededor del rostro, o pulsa Enter para usar una caja centrada.')); }
+  };
+  $('extendTrack').onclick = () => {
+    const it = cur(), track = state.sel;
+    if (!it || it.kind !== 'video' || !track || track.static || it.reanalysis) return;
+    const from = nowOf(it), selected = $('extendDuration').value;
+    const to = selected === 'end' ? it.duration : Math.min(it.duration, from + Number(selected));
+    const extension = Tracks.extend(track.keys, from, to, it.step || MIN_STEP, track.extension);
+    if (!extension) return;
+    track.extension = extension;
+    it.reviewed = false;
+    draw();
+    announce(T('La máscara se extenderá durante {n}.', { n: selected === 'end' ? T('hasta el final') : secs(to - from) }));
+  };
   const hit = (masks, p) => { for (let i = masks.length - 1; i >= 0; i--) { const m = masks[i]; const k = S().mode === 'sticker' ? 1.08 : 1; if (((p.x - m.x) / (m.r * k)) ** 2 + ((p.y - m.y) / (m.r * 1.2 * k)) ** 2 <= 1) return m.h; } return null; };
   // Pressing where there is no mask: a click adds a mask there; holding and dragging draws a
   // square, and the faces inside it are selected together
-  let drag = null, square = null;
+  let drag = null, square = null, manualDraw = null;
+  function drawManualBox(box) {
+    const it = cur(), lw = Math.max(2, it.w / 400);
+    ctx.save(); ctx.fillStyle = 'rgba(255,110,180,.2)'; ctx.fillRect(box.x, box.y, box.width, box.height);
+    ctx.lineWidth = lw; ctx.setLineDash([lw * 4, lw * 3]); ctx.strokeStyle = '#FF6EB4'; ctx.strokeRect(box.x, box.y, box.width, box.height);
+    ctx.restore();
+  }
   canvas.addEventListener('pointerdown', e => {
     const it = cur(); if (!loaded(it)) return;
     flash = '';
     if (it.kind === 'video') ev.pause();
+    if (it.kind === 'video' && it.manualMode && !it.reanalysis) {
+      const p = toCanvas(e);
+      manualDraw = { item: it, p, q: p };
+      canvas.setPointerCapture(e.pointerId);
+      paint(); drawManualBox({ x: p.x, y: p.y, width: 0, height: 0 });
+      return;
+    }
     const p = toCanvas(e), h = hit(masksOf(it, nowOf(it)), p);
     canvas.setPointerCapture(e.pointerId);
     if (!h) { square = { p, q: p, cx: e.clientX, cy: e.clientY, on: false }; return; }
@@ -993,6 +1192,12 @@
   canvas.addEventListener('pointermove', e => {
     const it = cur(); if (!loaded(it)) return;
     const p = toCanvas(e);
+    if (manualDraw && manualDraw.item === it) {
+      manualDraw.q = p;
+      const x = Math.min(manualDraw.p.x, p.x), y = Math.min(manualDraw.p.y, p.y);
+      paint(); drawManualBox({ x, y, width: Math.abs(p.x - manualDraw.p.x), height: Math.abs(p.y - manualDraw.p.y) });
+      return;
+    }
     if (square) {
       square.q = p;
       if (!square.on && Math.hypot(e.clientX - square.cx, e.clientY - square.cy) > 6) square.on = true;
@@ -1011,6 +1216,19 @@
   // A fixed video mask that was moved gets a new picture in the list
   canvas.addEventListener('pointerup', () => {
     const it = cur();
+    if (manualDraw) {
+      const d = manualDraw; manualDraw = null;
+      if (d.item !== it || !loaded(it)) { paint(); return; }
+      const x = Math.max(0, Math.min(it.w, Math.min(d.p.x, d.q.x)));
+      const y = Math.max(0, Math.min(it.h, Math.min(d.p.y, d.q.y)));
+      const right = Math.max(0, Math.min(it.w, Math.max(d.p.x, d.q.x)));
+      const bottom = Math.max(0, Math.min(it.h, Math.max(d.p.y, d.q.y)));
+      const bbox = { x, y, width: right - x, height: bottom - y };
+      paint();
+      if (bbox.width < 8 || bbox.height < 8) { announce(T('Dibuja un rectángulo alrededor del rostro.')); return; }
+      reanalyzeWindow(it, bbox, Number($('reanalyzeWindow').value));
+      return;
+    }
     if (square && loaded(it)) {
       const sq = square; square = null;
       if (sq.on) {
@@ -1027,11 +1245,16 @@
     if (drag && state.sel && it && it.kind === 'video') state.sel.thumbUrl = null;
     drag = null; refresh();
   });
-  canvas.addEventListener('pointercancel', () => { square = null; drag = null; paint(); });
+  canvas.addEventListener('pointercancel', () => { manualDraw = null; square = null; drag = null; paint(); });
 
   $('size').oninput = e => {
     const it = cur(), m = state.sel; if (!it || !m) return;
-    if (it.kind === 'video') { m.scale = (+e.target.value) / 100; if (m.static) m.thumbUrl = null; } else m.r = baseR(it) * (+e.target.value) / 100;
+    if (it.kind === 'video') {
+      ev.pause();
+      const t = nowOf(it);
+      m.scaleAdjustments = Tracks.adjustScales(m.scaleAdjustments, t, (+e.target.value) / 100, it.duration, m.scale || 1);
+      if (m.static) m.thumbUrl = null;
+    } else m.r = baseR(it) * (+e.target.value) / 100;
     it.reviewed = false; draw();
   };
   $('remove').onclick = () => {
@@ -1050,6 +1273,11 @@
     const h = state.sel, k = e.shiftKey ? 0.05 : 0.01, d = Math.max(2, Math.round(Math.min(it.w, it.h) * k));
     if (e.key === 'Enter') {
       e.preventDefault(); if (it.kind === 'video') ev.pause();
+      if (it.kind === 'video' && it.manualMode && !it.reanalysis) {
+        const w = baseR(it) * 2, hh = w * 1.2;
+        reanalyzeWindow(it, { x: (it.w - w) / 2, y: (it.h - hh) / 2, width: w, height: hh }, Number($('reanalyzeWindow').value));
+        return;
+      }
       let m;
       if (it.kind === 'video') { m = { static: true, keys: [{ t: 0, x: it.w / 2, y: it.h / 2, r: baseR(it) }], keep: false, dx: 0, dy: 0, scale: 1 }; it.tracks.push(m); }
       else { m = { x: it.w / 2, y: it.h / 2, r: baseR(it), keep: false }; it.masks.push(m); }
@@ -1068,7 +1296,12 @@
     } else if (h && !h.keep && ['+', '=', '-', '−', '_'].includes(e.key)) {
       e.preventDefault();
       const f = ['+', '='].includes(e.key) ? 1.1 : 1 / 1.1;
-      if (it.kind === 'video') { h.scale = Math.min(4, Math.max(0.2, h.scale * f)); if (h.static) h.thumbUrl = null; }
+      if (it.kind === 'video') {
+        ev.pause();
+        const t = nowOf(it), current = Tracks.scaleAt(h.scaleAdjustments, t, h.scale || 1);
+        h.scaleAdjustments = Tracks.adjustScales(h.scaleAdjustments, t, Math.min(4, Math.max(0.2, current * f)), it.duration, h.scale || 1);
+        if (h.static) h.thumbUrl = null;
+      }
       else h.r = Math.min(baseR(it) * 4, Math.max(baseR(it) * 0.2, h.r * f));
       it.reviewed = false; draw();
       announce(T('Tamaño {n}%.', { n: $('size').value }));
@@ -1156,11 +1389,11 @@
   function signature(it) {
     const s = it.style, st = s.sticker === 'custom' ? 'custom:' + (s.customSticker && s.customSticker.rev) : s.sticker.char;
     const hs = it.kind === 'video'
-      ? it.tracks.map(t => [t.keep, t.dx, t.dy, t.adjustments || [], t.scale, t.static ? t.keys.map(k => [k.t, k.x, k.y, k.r]) : keysId(t.keys)])
+      ? it.tracks.map(t => [t.keep, t.dx, t.dy, t.adjustments || [], t.scale, t.scaleAdjustments || [], t.extension || null, t.static ? t.keys.map(k => [k.t, k.x, k.y, k.r]) : keysId(t.keys)])
       : it.masks.map(m => [m.keep, m.x, m.y, m.r]);
     return JSON.stringify([s.mode, s.intensity, st, hs]);
   }
-  const prepared = it => !!(it.out && it.out.sig === signature(it));
+  const prepared = it => !it.reanalysis && !!(it.out && it.out.sig === signature(it));
   async function prepareOne(it, label) {
     const sig = signature(it);
     if (it.out && it.out.sig === sig) return;

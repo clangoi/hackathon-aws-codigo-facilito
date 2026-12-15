@@ -182,6 +182,15 @@
   .vstep{width:32px}
   .vspeed{min-width:46px;padding:0 8px;font:600 12.5px/1 var(--mono)}
   .vstep:hover,.vspeed:hover{background:var(--butter-soft)}
+  .video-tools{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+  .video-tool-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .video-tool-row label{font-size:13px;font-weight:700}
+  .video-tool-row select{min-height:38px;border:1px solid var(--rule);border-radius:10px;background:var(--paper);padding:0 8px}
+  .video-tool-row .btn{min-height:38px;padding:0 12px;font-size:13px}
+  .extend-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .window-status{font-size:12.5px;font-weight:700;color:var(--muted)}
+  .window-line{position:relative;height:5px;border-radius:4px;background:var(--rule);overflow:hidden}
+  .window-line span{position:absolute;top:0;bottom:0;background:var(--pink);border-radius:4px}
   /* Confirmation before changing which faces to cover */
   /* Review dialog */
   .review{width:min(1100px,94vw);max-height:92vh;padding:0;border:0;border-radius:18px;background:var(--white);color:var(--ink);box-shadow:0 30px 80px rgba(0,0,128,.35)}
@@ -472,6 +481,30 @@
                 <input type="range" id="vseek" min="0" max="1000" value="0" aria-label="Posición del video">
                 <span class="vtime" id="vtime">0:00 / 0:00</span>
                 <button type="button" class="vspeed" id="vspeed" aria-label="Velocidad: 1×" title="Velocidad de reproducción">1×</button>
+              </div>
+              <div class="video-tools" id="videoTools" hidden>
+                <div class="video-tool-row">
+                  <button type="button" class="btn ghost" id="manualFaceMode" aria-pressed="false" aria-describedby="manualFaceHelp">Agregar rostro manual</button>
+                  <span class="sr-only" id="manualFaceHelp">Activa el modo y dibuja un rectángulo alrededor del rostro. Con el teclado, pulsa Enter para usar una caja centrada.</span>
+                  <label for="reanalyzeWindow">Ventana</label>
+                  <select id="reanalyzeWindow" aria-label="Duración de la ventana de reanálisis">
+                    <option value="0.5">±0,5 s</option>
+                    <option value="1" selected>±1 s</option>
+                  </select>
+                  <span class="extend-tools" id="extendTools" hidden>
+                    <label for="extendDuration">Extender</label>
+                    <select id="extendDuration" aria-label="Duración de la extensión">
+                      <option value="0.5">+0,5 s</option>
+                      <option value="1">+1 s</option>
+                      <option value="end">Hasta el final</option>
+                    </select>
+                    <button type="button" class="btn ghost" id="extendTrack">Extender máscara</button>
+                  </span>
+                </div>
+                <div class="window-status" id="windowStatus" role="status" aria-live="polite" hidden>
+                  <span id="windowStatusText"></span>
+                  <div class="window-line" aria-hidden="true"><span id="windowRange"></span></div>
+                </div>
               </div>
             </div>
             <!-- Source of the video preview: hidden, its frames are drawn on the canvas with the masks -->

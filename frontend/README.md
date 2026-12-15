@@ -23,12 +23,14 @@ No hay paso de build: son archivos estáticos. Se publica tal cual con Amplify (
 1. El usuario elige fotos o videos (varios a la vez).
 2. Cada archivo se manda al endpoint `/detect-faces` del backend, que devuelve las cajas de las caras.
 3. Las caras que deben quedar visibles (las de las fotos de referencia) se marcan; el resto se cubre con pixelado, desenfoque o sticker (emoji o imagen propia).
-4. En videos, `video-tracks.js` sigue cada cara entre cuadros (aguanta huecos cortos sin verla) y la cubre durante todo el recorrido. Puedes arrastrar la máscara para corregir su posición en el momento actual: el puntero se convierte a coordenadas de la resolución original del cuadro y la corrección se desvanece linealmente a lo largo de los 10 cuadros previos y siguientes (a 30 fps). Los cambios permanecen en el estado local y se usan al exportar; el video y sus correcciones no se envían al backend.
-5. Hay vista previa antes de descargar, botón de compartir y instalación como PWA.
+4. En videos, `video-tracks.js` sigue cada cara entre cuadros (aguanta huecos cortos sin verla) y la cubre durante todo el recorrido. Puedes arrastrar la máscara o cambiar su tamaño para corregirla en el momento actual: la posición y el tamaño se desvanecen linealmente hacia su valor anterior a lo largo de los 10 cuadros previos y siguientes (a 30 fps). El puntero se convierte a coordenadas de la resolución original del cuadro. También puedes extender la máscara de la pista seleccionada por segundos o hasta el final del video.
+5. Si falta un rostro, activa **Agregar rostro manual** y dibuja su rectángulo en el video pausado. El navegador extrae cuadros en una ventana de ±0,5 o ±1 segundo, envía únicamente esos JPEG y la caja semilla a `POST /reanalyze-window` y fusiona el seguimiento en la pista existente cuando corresponde. El video completo y las correcciones de posición no salen del navegador.
+6. Hay vista previa antes de descargar, botón de compartir y instalación como PWA.
 
 ## Privacidad
 
 - La foto y el video se procesan en el navegador; al backend solo sale lo necesario para detectar las caras.
+- El reanálisis localizado envía únicamente los cuadros JPEG de su ventana temporal, nunca el video completo.
 - Antes de subir, la imagen se vuelve a dibujar en un canvas y se recodifica a JPEG: el archivo enviado no trae metadatos EXIF/GPS.
 - El service worker guarda solo los archivos de la página (HTML, JS, iconos): nunca fotos, videos ni respuestas del backend.
 - `localStorage` guarda solo el idioma (`es` o `en`).

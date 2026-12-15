@@ -42,6 +42,7 @@ Resguardo es una página web (instalable como app) que **encuentra las caras con
 - **Varias caras a la vez:** se arrastra un cuadrado sobre la imagen o la lista para seleccionarlas y cubrirlas o dejarlas visibles juntas.
 - **Ajuste a mano:** cada máscara se arrastra, y su tamaño se cambia con un control que aparece bajo la cara. Un clic donde no hay máscara agrega una.
 - **Videos de hasta 1 minuto:** cada máscara sigue su cara cuadro a cuadro.
+- **Corrección localizada en videos:** puedes extender una máscara seleccionada, o dibujar un rostro y reanalizar solo una ventana temporal corta. El video permanece en el navegador; para reanalizar solo se envían algunos cuadros de esa ventana.
 - **Revisión obligatoria** con vista previa antes de descargar. Las caras dudosas se confirman a mano.
 - **Descarga en .zip** o envío directo con la hoja de compartir del teléfono.
 - **Sin metadatos:** la descarga no lleva ubicación GPS, fecha ni modelo de cámara.
@@ -130,7 +131,7 @@ flowchart LR
         FACES["faces.py<br/>Pillow prepara la imagen,<br/>cajas a píxeles"]
         LH --> MAIN --> FACES
     end
-    APP -->|"HTTPS POST /detect-faces<br/>vía CloudFront"| LH
+    APP -->|"HTTPS POST /detect-faces · /reanalyze-window<br/>vía CloudFront"| LH
     MAIN -->|boto3| DDB[("Amazon DynamoDB")]
     FACES -->|"boto3 DetectFaces"| REK["Amazon Rekognition"]
 ```
@@ -159,6 +160,8 @@ sequenceDiagram
 ### Cómo se procesa un video
 
 El video **nunca se sube**. El navegador toma hasta 4 cuadros por segundo, los envía uno a uno como fotos pequeñas y descarta cada uno al recibir la respuesta. Luego [`video-tracks.js`](frontend/video-tracks.js) une las caras de cuadros consecutivos en "pistas", predice el movimiento entre cuadros y hace crecer la máscara mientras la cara se mueve. Así cada máscara sigue a su cara aunque Rekognition no la vea en un cuadro (de perfil, borrosa o tapada por un momento), y cada persona aparece una sola vez en la lista de caras. Finalmente el navegador graba el video con las máscaras aplicadas.
+
+Si una cara queda descubierta, se puede extender su máscara desde el momento actual o dibujar una caja para agregarla manualmente. El reanálisis extrae en el navegador únicamente cuadros cercanos a ese momento (hasta ±1 segundo), los envía como imágenes y fusiona las detecciones con las pistas existentes sin duplicarlas. El backend no recibe ni guarda el video.
 
 ---
 

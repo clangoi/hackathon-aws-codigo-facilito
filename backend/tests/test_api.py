@@ -1,6 +1,7 @@
 """Tests with a fake Rekognition client: no AWS calls, no credentials needed."""
 
 import io
+import json
 
 import pytest
 from botocore.exceptions import ClientError
@@ -32,9 +33,11 @@ class FakeRekognition:
         self.matches_by_ref = matches_by_ref or {}
         self.ref_without_face = set(ref_without_face)
         self.compare_calls = 0
+        self.detect_calls = 0
         self.refs_seen = []
 
     def detect_faces(self, Image, Attributes):
+        self.detect_calls += 1
         return {"FaceDetails": [{"BoundingBox": b, "Confidence": 99.87} for b in self.faces]}
 
     def compare_faces(self, SourceImage, TargetImage, SimilarityThreshold):
@@ -72,6 +75,98 @@ def test_detects_all_faces_in_pixels(client, monkeypatch):
         ],
         "references_without_face": [],
     }
+
+
+def test_reanalyzes_only_submitted_window_frames(client, monkeypatch):
+    fake = FakeRekognition([box(0.1, 0.2, 0.25, 0.5)])
+    use(monkeypatch, fake)
+    files = [("frames", (f"{i}.jpg", jpeg(), "image/jpeg")) for i in range(3)]
+    response = client.post(
+        "/reanalyze-window",
+        files=files,
+        data={
+            "frame_times": json.dumps([1.0, 1.25, 1.5]),
+            "seed_bbox": json.dumps({"x": 40, "y": 40, "width": 100, "height": 100}),
+            "seed_index": "1",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["seed_index"] == 1
+    assert [frame["t"] for frame in response.json()["frames"]] == [1.0, 1.25, 1.5]
+    assert len(response.json()["frames"]) == 3
+    assert fake.detect_calls == 3
+
+
+def test_reanalyze_window_rejects_mismatched_times_without_detection(client, monkeypatch):
+    fake = FakeRekognition([])
+    use(monkeypatch, fake)
+    response = client.post(
+        "/reanalyze-window",
+        files=[("frames", ("a.jpg", jpeg(), "image/jpeg"))],
+        data={
+            "frame_times": json.dumps([1.0, 1.25]),
+            "seed_bbox": json.dumps({"x": 40, "y": 40, "width": 100, "height": 100}),
+            "seed_index": "0",
+        },
+    )
+    assert response.status_code == 400
+    assert fake.detect_calls == 0
+
+
+@pytest.mark.parametrize(
+    ("seed_index", "bbox"),
+    [
+        ("3", {"x": 40, "y": 40, "width": 100, "height": 100}),
+        ("0", {"x": 40, "y": 40, "width": 0, "height": 100}),
+    ],
+)
+def test_reanalyze_window_rejects_invalid_seed(client, monkeypatch, seed_index, bbox):
+    fake = FakeRekognition([])
+    use(monkeypatch, fake)
+    response = client.post(
+        "/reanalyze-window",
+        files=[("frames", ("a.jpg", jpeg(), "image/jpeg"))],
+        data={"frame_times": json.dumps([1.0]), "seed_bbox": json.dumps(bbox), "seed_index": seed_index},
+    )
+    assert response.status_code == 400
+    assert fake.detect_calls == 0
+
+
+def test_reanalyze_window_counts_each_frame_against_daily_limit(client, monkeypatch):
+    fake = FakeRekognition([])
+    use(monkeypatch, fake)
+    monkeypatch.setattr(main, "STATS_TABLE", "t")
+    monkeypatch.setattr(main, "DAILY_LIMIT", 2)
+    monkeypatch.setattr(main, "dynamodb", lambda: FakeDynamo())
+    response = client.post(
+        "/reanalyze-window",
+        files=[("frames", (f"{i}.jpg", jpeg(), "image/jpeg")) for i in range(3)],
+        data={
+            "frame_times": json.dumps([1.0, 1.25, 1.5]),
+            "seed_bbox": json.dumps({"x": 40, "y": 40, "width": 100, "height": 100}),
+            "seed_index": "1",
+        },
+    )
+    assert response.status_code == 429
+    assert response.json()["detail"]["limit"] == "daily"
+    assert fake.detect_calls == 0
+
+
+def test_reanalyze_window_rejects_oversized_batch(client, monkeypatch):
+    fake = FakeRekognition([])
+    use(monkeypatch, fake)
+    monkeypatch.setattr(main, "MAX_REANALYZE_BYTES", 10)
+    response = client.post(
+        "/reanalyze-window",
+        files=[("frames", ("a.jpg", jpeg(), "image/jpeg"))],
+        data={
+            "frame_times": json.dumps([1.0]),
+            "seed_bbox": json.dumps({"x": 40, "y": 40, "width": 100, "height": 100}),
+            "seed_index": "0",
+        },
+    )
+    assert response.status_code == 413
+    assert fake.detect_calls == 0
 
 
 def test_reference_marks_matching_face_visible(client, monkeypatch):
