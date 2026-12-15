@@ -17,7 +17,7 @@
 |---|---|
 | 🌐 **Demo en línea** | https://resguardo.amplify.app<br><img src="docs/qr-demo.svg" width="160" alt="Código QR que abre https://resguardo.amplify.app"> |
 | 🎬 **Video de presentación** | _(enlace pendiente)_ |
-| 📊 **Pitch** | [`docs/pitch/index.html`](docs/pitch/index.html) |
+| 📊 **Pitch** | [Versión completa](docs/pitch/index.html) · [Versión corta (10 diapositivas)](docs/pitch/pitch_corto.html) |
 | 🔌 **API** | CloudFront + WAF → AWS Lambda + Rekognition ([documentación](backend/README.md)) |
 
 ---
